@@ -2,3 +2,4 @@ packages:
   - packages/typescript-config
   - packages/shared
   - packages/database-prisma
+  - apps/api

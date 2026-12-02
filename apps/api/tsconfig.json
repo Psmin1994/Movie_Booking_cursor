@@ -1,0 +1,12 @@
+{
+  "extends": "@movie-booking/typescript-config/base.json",
+  "compilerOptions": {
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "types": ["node"],
+    "rootDir": "./src",
+    "outDir": "./.build",
+    "noEmit": false
+  },
+  "include": ["src"]
+}
