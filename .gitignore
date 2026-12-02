@@ -1,2 +1,14 @@
 # Local-only Cursor rule for staged reconstruction (do not commit)
 .cursor/rules/project-reconstruction.mdc
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+.next/
+
+# Environment variables
+.env*
+!.env.example
+!.env.*.example
