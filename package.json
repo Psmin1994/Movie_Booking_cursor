@@ -4,5 +4,8 @@
   "packageManager": "pnpm@12.25.1",
   "engines": {
     "node": ">=24 <25"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }
