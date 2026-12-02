@@ -3,3 +3,4 @@ packages:
   - packages/shared
   - packages/database-prisma
   - apps/api
+  - apps/web
