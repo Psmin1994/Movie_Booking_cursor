@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "generate": "prisma generate",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db:check-dev-url": "node --env-file-if-exists=../../.env.dev ./scripts/assert-dev-database-url.mjs"
   },
   "dependencies": {
     "@prisma/client": "7.10.1"

@@ -12,3 +12,9 @@ dist/
 .env*
 !.env.example
 !.env.*.example
+
+# Prisma Generated Client
+packages/database-prisma/src/generated/prisma/
+
+# Local Legacy Archive (never commit)
+.cursor/archive/
