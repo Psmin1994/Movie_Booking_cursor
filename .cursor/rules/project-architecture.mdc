@@ -1,0 +1,133 @@
+---
+description: Movie Booking monorepo의 장기 아키텍처와 개발 원칙
+alwaysApply: true
+---
+
+# 프로젝트 아키텍처
+
+이 Rule은 프로젝트가 장기적으로 유지할 아키텍처와 개발 원칙만 정의한다.
+재구현 단계·잔존 파일 보호·C 단계 Branch 운영은 `project-reconstruction` Rule에 위임한다.
+디렉터리 세부, Use Case 구성, 환경 변수, Frontend 데이터/캐시, 결제 Lifecycle, 테스트 계층·L1/L2/L3·복잡도·DB Isolation은 별도 Rule 또는 ADR에 위임한다.
+
+## 1. Monorepo와 기술 구조
+
+- 이 프로젝트는 pnpm workspace 기반 monorepo이다.
+- 명시적 요청 없이 monorepo 구조(`apps/`, `packages/`)를 바꾸지 않는다.
+
+애플리케이션과 패키지:
+
+- `apps/api`: NestJS 백엔드
+- `apps/web`: Next.js(App Router) 프론트엔드
+- `packages/api-client`: OpenAPI 기반 생성 API Client
+- `packages/database-prisma`: Prisma 스키마·클라이언트 및 DB 접근 패키지
+- `packages/shared`: 실제로 여러 앱이 공유해야 하는 코드만
+- `packages/typescript-config`: 공통 TypeScript 설정
+
+데이터:
+
+- ORM은 Prisma, 데이터베이스는 PostgreSQL을 사용한다.
+- DB 스키마·migration의 소유는 `packages/database-prisma`에 둔다.
+- 패키지 간 Prisma 공개 API와 상세 의존성 방향은 별도 설계에서 정한다.
+
+## 2. 점진적 설계
+
+- 처음부터 모든 계층·추상화·공통 Wrapper를 만들지 않는다.
+- 실제 책임과 복잡도가 생길 때 구조를 확장한다.
+- 단순한 구조로 충분하면 단순한 구조를 우선한다.
+- 미래 확장 가능성만으로 현재 불필요한 설계를 도입하지 않는다.
+- 구조 변경과 기능 변경을 구분한다. 구조만 바꿀 때는 동작·계약을 임의로 바꾸지 않는다.
+- 명확한 이유 없이 새 라이브러리나 아키텍처 패턴을 추가하지 않는다.
+
+## 3. Backend와 Frontend 경계
+
+- `apps/api`는 NestJS Module / Controller / Service / DTO / DI 관례를 따른다.
+- 백엔드 전용 구현은 `apps/api`(및 합의된 백엔드 패키지) 안에 둔다.
+- `apps/web`의 백엔드 통신은 `@movie-booking/api-client`를 사용한다.
+- `apps/web`에서 `packages/api-client`의 생성 소스 경로를 직접 import하지 않는다.
+- API request/response 타입을 `apps/web`에서 중복 정의하지 않는다.
+- API와 무관한 UI 전용 타입은 `apps/web`에서 관리한다.
+- HTTP client/server wrapper·Cookie·credentials 세부 규칙은 `frontend-api` Rule에 위임한다.
+
+## 4. API 계약과 Generated Code
+
+- Backend 구현 및 DTO와 OpenAPI specification은 일치해야 한다.
+- OpenAPI specification은 Backend와 Frontend 사이의 **API 계약 artifact**다.
+- Orval은 OpenAPI specification을 기반으로 API Client를 생성한다.
+- Generated Code는 원본 계약이나 설계 파일을 대체하지 않는다.
+- 계약 변경은 원본 구현과 specification의 일관성을 유지하면서 진행하고, 이어서 API Client를 재생성한다.
+
+계약 흐름:
+
+```text
+Backend 구현 · DTO
+  ↔ OpenAPI specification (계약 artifact)
+  → Orval
+  → packages/api-client (Generated)
+  → apps/web
+```
+
+- OpenAPI 산출물의 저장 경로는 이 Rule에서 고정하지 않는다. 생성·소비 스크립트와 패키지 설정이 경로를 정의한다.
+- Generated 파일은 직접 수정하지 않는다.
+- `packages/api-client`의 fetcher는 단순한 구조를 유지한다.
+- 확정된 요구 없이 Axios 등 다른 HTTP Client나, fetcher에 인증·에러 정규화·retry·caching을 미리 넣지 않는다.
+
+## 5. Shared Package
+
+- `packages/shared`에는 여러 애플리케이션이 실제로 공유해야 하는 코드만 둔다.
+- 백엔드 전용 DTO나 프론트엔드 전용 타입을 관성을 shared로 옮기지 않는다.
+- 공유 여부를 판단하기 전에 불필요한 공통 abstraction을 만들지 않는다.
+
+## 6. 변경 원칙
+
+- 작은 단위로 점진적으로 변경한다.
+- 새로운 기능을 구현하면서 관련 없는 코드를 리팩터링하지 않는다.
+- 변경 전에 관련 구현과 프로젝트 내 유사 패턴을 확인한다. 재사용하되, 검증되지 않은 구현을 맹목적으로 복제하지 않는다.
+- 구조·아키텍처 변경이 필요하면 변경 전에 이유를 설명한다.
+- 단순한 스타일 선호만으로 architecture를 바꾸지 않는다.
+
+## 7. 검증 원칙
+
+검증 수단의 목적은 다음과 같이 구분한다.
+
+- Typecheck: 타입·모듈 경계의 정적 일관성
+- Build: 해당 패키지·앱의 산출물 생성 가능 여부
+- Unit Test: 핵심 비즈니스 규칙·상태 판단 등 좁은 단위 계약
+- Integration Test: 구성 요소와 실제 인프라(예: DB)가 맞물리는 계약
+- E2E Test: 핵심 사용자 흐름과 최종 상태
+
+원칙:
+
+- 모든 작업에 모든 검증을 강제하지 않는다.
+- 변경 범위와 위험에 따라 필요한 검증을 선택한다.
+- 기능 구현 시 필요한 최소 검증을 함께 한다.
+- 테스트 계층 상세, L1/L2/L3, 구현 복잡도, DB Isolation, 실행 스크립트는 `test-architecture`에 위임한다.
+- API 계약이 바뀌면 OpenAPI specification과 API Client 재생성을 검증 범위에 포함한다.
+- 실패하거나 실행하지 못한 검증은 이유와 함께 보고한다.
+
+## 8. Git과 변경 관리
+
+- `main`은 개발 통합 Branch다.
+- 기능·목적별 작업은 Feature 또는 `fix/*` / `refactor/*` / `test/*` / `docs/*` Branch에서 수행한다.
+- Branch는 작업 단위, Commit은 변경 이력 단위다.
+- Feature Branch의 작업 결과는 검토 및 검증 후 `main`에 Merge한다.
+- Feature Branch 통합은 기본적으로 No Fast-forward Merge(`--no-ff`)를 사용하여 Merge Commit을 생성한다.
+- Fast-forward 또는 Squash Merge가 필요한 경우에는 예외 사유를 검토한 후 결정한다.
+- 의미 있는 작업 단위로 Commit을 분리한다.
+- 안정적인 Release 시점에만 SemVer Tag를 사용한다.
+
+### Commit Message Convention
+
+- Commit 메시지는 영어와 한국어를 함께 작성한다.
+- 형식은 `<type>: <English description> - <한국어 설명>`을 따른다.
+- 영어 설명은 변경 목적을 간결하게 표현하고, 한국어 설명은 동일한 의미를 자연스럽게 전달한다.
+- `type`은 변경 목적에 맞는 Conventional Commits 유형을 사용한다.
+- 불필요하게 긴 설명이나 변경 파일 목록을 Commit 제목에 포함하지 않는다.
+
+예시:
+
+- `feat: add user authentication - 사용자 인증 기능 추가`
+- `fix: resolve booking validation error - 예약 검증 오류 수정`
+- `refactor: simplify payment flow - 결제 흐름 단순화`
+- `test: add booking unit tests - 예약 단위 테스트 추가`
+- `docs: update project setup guide - 프로젝트 설정 가이드 갱신`
+- `chore: establish project architecture rules - 프로젝트 아키텍처 규칙 수립`

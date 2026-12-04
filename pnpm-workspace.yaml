@@ -1,0 +1,7 @@
+packages:
+  - packages/typescript-config
+  - packages/shared
+  - packages/database-prisma
+  - packages/api-client
+  - apps/api
+  - apps/web

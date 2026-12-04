@@ -1,0 +1,27 @@
+{
+  "name": "@movie-booking/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./.build/index.d.ts",
+      "default": "./.build/index.js"
+    },
+    "./client": {
+      "types": "./.build/fetcher/client.d.ts",
+      "default": "./.build/fetcher/client.js"
+    },
+    "./server": {
+      "types": "./.build/fetcher/server.d.ts",
+      "default": "./.build/fetcher/server.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@movie-booking/typescript-config": "workspace:*"
+  }
+}
