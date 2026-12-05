@@ -5,3 +5,8 @@ packages:
   - packages/api-client
   - apps/api
   - apps/web
+
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+  "@scarf/scarf": false
