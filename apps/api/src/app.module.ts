@@ -3,9 +3,10 @@ import { HealthController } from "./app/health.controller.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { MovieModule } from "./movie/movie.module.js";
 import { ScreenModule } from "./screen/screen.module.js";
+import { ScreeningModule } from "./screening/screening.module.js";
 
 @Module({
-  imports: [DatabaseModule, MovieModule, ScreenModule],
+  imports: [DatabaseModule, MovieModule, ScreenModule, ScreeningModule],
   controllers: [HealthController],
 })
 export class AppModule {}
