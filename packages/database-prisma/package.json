@@ -13,14 +13,18 @@
     "generate": "prisma generate",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "db:check-dev-url": "node --env-file-if-exists=../../.env.dev ./scripts/assert-dev-database-url.mjs"
+    "db:check-dev-url": "node --env-file-if-exists=../../.env.dev ./scripts/assert-dev-database-url.mjs",
+    "db:seed:dev": "pnpm run db:check-dev-url && pnpm run build && node --env-file-if-exists=../../.env.dev ./scripts/seed-dev.mjs"
   },
   "dependencies": {
-    "@prisma/client": "7.10.1"
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.16.3"
   },
   "devDependencies": {
     "@movie-booking/typescript-config": "workspace:*",
     "@types/node": "24.19.4",
+    "@types/pg": "8.15.5",
     "prisma": "7.10.1"
   }
 }
