@@ -1,0 +1,73 @@
+---
+description: API 개발 환경변수 원천, 로딩, Secret 및 문서화 원칙
+globs: apps/api/**/*,packages/database-prisma/**/*,compose.dev.yaml,.env.dev.example
+alwaysApply: false
+---
+
+# API 환경변수 구성
+
+이 Rule은 **개발 환경**에서 API·Prisma가 쓰는 환경변수의 원천, 로딩, Secret 취급, 문서화만 정의한다.
+C02 축소본이다. Auth·JWT 등 C03 확장은 맨 아래 메모만 둔다.
+
+## 1. 단일 원천
+
+개발 환경변수 파일의 단일 원천은 **저장소 root의 `.env.dev`** 이다.
+
+- `.env.dev.example`에는 비밀이 아닌 예시 값·키 이름만 둔다. 실제 Secret을 넣지 않는다.
+- `apps/api` 또는 패키지 아래에 별도의 런타임 `.env`를 **만들어 쓰지 않는다.**
+- `packages/*`는 자체 런타임 env 파일을 소유하지 않는다.
+
+## 2. 로딩
+
+- API 개발 실행은 root `.env.dev`를 로드한다. 스크립트 경로는 대략 다음과 같다.
+
+  `--env-file-if-exists=../../.env.dev`
+
+  (`apps/api` 기준 상대 경로. 실제 package script와 일치시킨다.)
+
+- Prisma CLI 및 DB 관련 Guard·스크립트도 **root `.env.dev`** 를 사용한다.
+- 런타임에서 환경변수를 **소비하는 주체는 API 프로세스**이다.
+- Generated Client·패키지 코드가 독자 env 파일을 읽도록 만들지 않는다.
+
+## 3. Secret과 안전
+
+- Secret을 소스 코드에 하드코딩하지 않는다.
+- Secret·연결 문자열(`POSTGRES_PASSWORD`, `DATABASE_URL` 등)을 로그에 출력하지 않는다.
+- **필수** 환경변수가 없거나 명백히 잘못되면 **fail-fast** 한다. 선택 변수는 아래 표의 기본값 규칙을 따른다.
+
+## 4. C02에서 다루는 변수
+
+| 변수 | 필수 | 역할 |
+|------|------|------|
+| `DATABASE_URL` | 필수 | Prisma·API가 쓰는 PostgreSQL **연결 문자열**. 누락·빈 값이면 fail-fast. Compose 초기 비밀번호(`POSTGRES_PASSWORD`)와 혼동하지 않는다. |
+| `POSTGRES_PASSWORD` | Compose에 필요 | 개발용 PostgreSQL Compose 컨테이너 **초기 비밀번호**. root `.env.dev`에서 제공. `.env.dev.example`에는 실제 비밀번호 대신 placeholder만 둔다. API 런타임 연결에는 `DATABASE_URL`을 사용한다. |
+| `PORT` | 선택 | API HTTP 포트. 미지정 시 구현 기본값 **3000**을 사용한다. |
+| `NODE_ENV` | 권장 | 실행 환경 구분 (예: development) |
+| `ALLOW_DEV_SCREENING_CREATE` | 정책에 따라 | 개발용 Screening 생성 허용 여부 |
+
+키 이름·예시 값(placeholder)은 `.env.dev.example`에 문서화한다.
+실제 값은 `.env.dev`에만 둔다 (gitignore 대상).
+각 변수의 필수 여부와 기본값은 위 표와 실제 구현을 일치시킨다.
+
+## 5. C02에서 강제하지 않는 것
+
+다음을 **현재 의무로 두지 않는다.**
+
+- Nest `ConfigModule` / Joi 스키마 의무화
+- `configuration.ts` 같은 전용 config 모듈 강제
+- `process.env` 직접 읽기 전면 금지
+- `apps/api/.env` 생성·사용 권장
+
+단순한 읽기와 fail-fast로 충분하면 그대로 둔다.
+
+## 6. C03 이후 (메모)
+
+Auth·JWT·Cookie 등 인증 관련 환경변수와 검증 강화는 **C03에서 확장**한다.
+이 파일에 C03 상세 규칙을 현재 적용 사항처럼 적지 않는다.
+
+## 7. 다른 Rule과의 관계
+
+- Monorepo·패키지 경계: `project-architecture`
+- API 소스 디렉터리: `backend-directory-structure`
+- Endpoint·Controller: `api-design`
+- Service 구성: `use-case-organization`
