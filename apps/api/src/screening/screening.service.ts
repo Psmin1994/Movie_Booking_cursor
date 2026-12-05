@@ -7,7 +7,11 @@ import {
 import { Prisma } from "@movie-booking/database-prisma";
 import { PrismaService } from "../database/prisma.service.js";
 import type { CreateScreeningDto } from "./dto/create-screening.dto.js";
-import type { GetScreeningResponseDto } from "./dto/get-screening-response.dto.js";
+import type {
+  GetScreeningResponseDto,
+  GetScreeningSeatDto,
+} from "./dto/get-screening-response.dto.js";
+import type { ListScreeningSeatsResponseDto } from "./dto/list-screening-seats-response.dto.js";
 import type { ListScreeningsByMovieAndDateResponseDto } from "./dto/list-screenings-by-movie-and-date-response.dto.js";
 import type { ScreeningResponseDto } from "./dto/screening-response.dto.js";
 
@@ -207,29 +211,69 @@ export class ScreeningService {
       throw new NotFoundException("Screening not found");
     }
 
-    const seats = screening.seats
-      .map((screeningSeat) => ({
-        id: screeningSeat.id,
-        seatId: screeningSeat.seatId,
-        row: screeningSeat.seat.row,
-        number: screeningSeat.seat.number,
-        seatType: screeningSeat.seat.seatType,
-        status: screeningSeat.status,
-      }))
-      .sort((a, b) => {
-        if (a.row < b.row) return -1;
-        if (a.row > b.row) return 1;
-        return a.number - b.number;
-      });
-
     return {
       id: screening.id,
       startAt: screening.startAt,
       movie: screening.movie,
       screen: screening.screen,
-      seats,
+      seats: mapAndSortScreeningSeats(screening.seats),
     };
   }
+
+  async listSeatsByScreening(
+    screeningId: string,
+  ): Promise<ListScreeningSeatsResponseDto> {
+    const screening = await this.prisma.client.screening.findUnique({
+      where: { id: screeningId },
+      select: { id: true },
+    });
+
+    if (screening === null) {
+      throw new NotFoundException("Screening not found");
+    }
+
+    const screeningSeats = await this.prisma.client.screeningSeat.findMany({
+      where: { screeningId },
+      select: {
+        id: true,
+        seatId: true,
+        status: true,
+        seat: {
+          select: {
+            row: true,
+            number: true,
+            seatType: true,
+          },
+        },
+      },
+    });
+
+    return { seats: mapAndSortScreeningSeats(screeningSeats) };
+  }
+}
+
+function mapAndSortScreeningSeats(
+  screeningSeats: {
+    id: string;
+    seatId: string;
+    status: string;
+    seat: { row: string; number: number; seatType: string };
+  }[],
+): GetScreeningSeatDto[] {
+  return screeningSeats
+    .map((screeningSeat) => ({
+      id: screeningSeat.id,
+      seatId: screeningSeat.seatId,
+      row: screeningSeat.seat.row,
+      number: screeningSeat.seat.number,
+      seatType: screeningSeat.seat.seatType,
+      status: screeningSeat.status,
+    }))
+    .sort((a, b) => {
+      if (a.row < b.row) return -1;
+      if (a.row > b.row) return 1;
+      return a.number - b.number;
+    });
 }
 
 function parseUtcDayRange(

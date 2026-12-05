@@ -21,6 +21,7 @@ import {
 } from "@nestjs/swagger";
 import { CreateScreeningDto } from "./dto/create-screening.dto.js";
 import { GetScreeningResponseDto } from "./dto/get-screening-response.dto.js";
+import { ListScreeningSeatsResponseDto } from "./dto/list-screening-seats-response.dto.js";
 import { ScreeningResponseDto } from "./dto/screening-response.dto.js";
 import { DevScreeningCreateGuard } from "./guards/dev-screening-create.guard.js";
 import { ScreeningService } from "./screening.service.js";
@@ -43,6 +44,17 @@ export class ScreeningController {
   })
   create(@Body() dto: CreateScreeningDto): Promise<ScreeningResponseDto> {
     return this.screeningService.create(dto);
+  }
+
+  @Get(":screeningId/seats")
+  @ApiOperation({ summary: "List seats for a screening" })
+  @ApiParam({ name: "screeningId", type: String })
+  @ApiOkResponse({ type: ListScreeningSeatsResponseDto })
+  @ApiNotFoundResponse({ description: "Screening not found" })
+  listSeatsByScreening(
+    @Param("screeningId") screeningId: string,
+  ): Promise<ListScreeningSeatsResponseDto> {
+    return this.screeningService.listSeatsByScreening(screeningId);
   }
 
   @Get(":id")
