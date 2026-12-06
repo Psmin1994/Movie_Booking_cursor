@@ -6,6 +6,7 @@ import { Prisma } from "@movie-booking/database-prisma";
 import { isValidId } from "@movie-booking/shared";
 import type { PrismaService } from "../database/prisma.service.js";
 import { AuthService } from "./auth.service.js";
+import { createJwtService } from "./jwt.js";
 import { verifyPassword } from "./password.js";
 
 interface UserCreateArgs {
@@ -27,7 +28,11 @@ function createService(create: (args: UserCreateArgs) => Promise<unknown>) {
       },
     },
   };
-  return { service: new AuthService(prisma as unknown as PrismaService), calls };
+  const jwtService = createJwtService({ jwtSecret: "test-jwt-secret-0123456789abcdef" });
+  return {
+    service: new AuthService(prisma as unknown as PrismaService, jwtService, "unused-dummy-hash"),
+    calls,
+  };
 }
 
 // Mirrors Prisma: only the selected fields are returned.

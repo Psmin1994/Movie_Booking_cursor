@@ -1,12 +1,21 @@
 import { Module } from "@nestjs/common";
-import { AUTH_CONFIG, loadAuthConfig } from "./auth.config.js";
+import { JwtService } from "@nestjs/jwt";
+import { AUTH_CONFIG, loadAuthConfig, type AuthConfig } from "./auth.config.js";
 import { AuthController } from "./auth.controller.js";
-import { AuthService } from "./auth.service.js";
+import { AuthService, DUMMY_PASSWORD_HASH } from "./auth.service.js";
+import { createJwtService } from "./jwt.js";
+import { createDummyPasswordHash } from "./password.js";
 
 @Module({
   controllers: [AuthController],
   providers: [
     { provide: AUTH_CONFIG, useFactory: () => loadAuthConfig() },
+    {
+      provide: JwtService,
+      useFactory: (config: AuthConfig) => createJwtService(config),
+      inject: [AUTH_CONFIG],
+    },
+    { provide: DUMMY_PASSWORD_HASH, useFactory: () => createDummyPasswordHash() },
     AuthService,
   ],
   exports: [AUTH_CONFIG],

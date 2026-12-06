@@ -5,6 +5,9 @@ export type NodeEnv = (typeof NODE_ENVS)[number];
 
 const MIN_SECRET_BYTES = 32;
 
+// Shared by the JWT `exp` claim and the access token cookie Max-Age.
+export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
+
 export interface AuthConfig {
   readonly nodeEnv: NodeEnv;
   readonly isProduction: boolean;
