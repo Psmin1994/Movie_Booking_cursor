@@ -5,6 +5,12 @@
   "engines": {
     "node": ">=24 <25"
   },
+  "scripts": {
+    "db:generate": "pnpm --filter @movie-booking/database-prisma generate",
+    "api:build": "pnpm --filter @movie-booking/api... build",
+    "api:start": "pnpm --filter @movie-booking/api start",
+    "api:serve": "pnpm run api:build && pnpm run api:start"
+  },
   "devDependencies": {
     "typescript": "^7.0.2"
   }
