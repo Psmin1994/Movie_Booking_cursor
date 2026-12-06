@@ -1,7 +1,9 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { Global, Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { PrismaService } from "../database/prisma.service.js";
 import {
   AUTH_CONFIG,
   AuthConfigError,
@@ -222,8 +224,18 @@ describe("AuthModule", () => {
     }
   }
 
+  @Global()
+  @Module({
+    providers: [{ provide: PrismaService, useValue: {} }],
+    exports: [PrismaService],
+  })
+  class FakeDatabaseModule {}
+
+  @Module({ imports: [FakeDatabaseModule, AuthModule] })
+  class TestAppModule {}
+
   function createContext() {
-    return NestFactory.createApplicationContext(AuthModule, {
+    return NestFactory.createApplicationContext(TestAppModule, {
       logger: false,
       abortOnError: false,
     });
