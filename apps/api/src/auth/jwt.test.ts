@@ -5,13 +5,19 @@ import { describe, it } from "node:test";
 import type { PrismaService } from "../database/prisma.service.js";
 import { AuthService } from "./auth.service.js";
 import { createJwtService } from "./jwt.js";
+import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
 
 const JWT_SECRET = "test-jwt-secret-0123456789abcdef";
 const OTHER_SECRET = "other-jwt-secret-0123456789abcdef";
 const USER_ID = "ERERERERQRGBERERERERAQ";
 
 function createService(secret = JWT_SECRET): AuthService {
-  return new AuthService({} as PrismaService, createJwtService({ jwtSecret: secret }), "unused");
+  return new AuthService(
+    {} as PrismaService,
+    createJwtService({ jwtSecret: secret }),
+    "unused",
+    new LoginAttemptLimiter("test-csrf-secret-0123456789abcdef"),
+  );
 }
 
 function decodeSegment(segment: string): Record<string, unknown> {

@@ -19,8 +19,10 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
 import { AUTH_CONFIG, type AuthConfig } from "./auth.config.js";
 import { AuthService } from "./auth.service.js";
@@ -32,6 +34,11 @@ import { LoginResponseDto } from "./dto/login-response.dto.js";
 import { LoginDto } from "./dto/login.dto.js";
 import { SignupDto } from "./dto/signup.dto.js";
 import { UserResponseDto } from "./dto/user-response.dto.js";
+import {
+  AuthThrottlerGuard,
+  IP_RATE_LIMIT_TTL_MS,
+  SIGNUP_IP_LIMIT,
+} from "./guards/auth-throttler.guard.js";
 import { CsrfGuard, CsrfMode } from "./guards/csrf.guard.js";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
 import { OriginGuard } from "./guards/origin.guard.js";
@@ -47,6 +54,16 @@ const LOGOUT_CSRF_HEADER_DOC = {
   required: true,
   description:
     "Authenticated CSRF token while the session is valid, otherwise an anonymous CSRF token",
+};
+
+const RATE_LIMIT_DOC = {
+  description: "Too many requests from this IP; see the Retry-After header",
+};
+
+const LOGIN_RATE_LIMIT_DOC = {
+  description:
+    "Too many requests from this IP (with a Retry-After header), or too many concurrent " +
+    "login attempts for the same account (without Retry-After; retry shortly)",
 };
 
 @ApiTags("auth")
@@ -82,8 +99,10 @@ export class AuthController {
     return { csrfToken: createCsrfToken(this.config.csrfSecret, "anon", binding as string) };
   }
 
+  // Origin failures are not counted; CSRF failures and everything after are.
   @Post("signup")
-  @UseGuards(OriginGuard, CsrfGuard)
+  @UseGuards(OriginGuard, AuthThrottlerGuard, CsrfGuard)
+  @Throttle({ default: { limit: SIGNUP_IP_LIMIT, ttl: IP_RATE_LIMIT_TTL_MS } })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "Sign up a new user" })
   @ApiHeader(CSRF_HEADER_DOC)
@@ -91,12 +110,13 @@ export class AuthController {
   @ApiBadRequestResponse({ description: "Validation error" })
   @ApiForbiddenResponse({ description: "Origin or CSRF check failed" })
   @ApiConflictResponse({ description: "Email is already registered" })
+  @ApiTooManyRequestsResponse(RATE_LIMIT_DOC)
   signup(@Body() dto: SignupDto): Promise<UserResponseDto> {
     return this.authService.signup(dto);
   }
 
   @Post("login")
-  @UseGuards(OriginGuard, CsrfGuard)
+  @UseGuards(OriginGuard, AuthThrottlerGuard, CsrfGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Log in and receive the access token cookie" })
   @ApiHeader(CSRF_HEADER_DOC)
@@ -104,6 +124,7 @@ export class AuthController {
   @ApiBadRequestResponse({ description: "Validation error" })
   @ApiUnauthorizedResponse({ description: "Invalid email or password" })
   @ApiForbiddenResponse({ description: "Origin or CSRF check failed" })
+  @ApiTooManyRequestsResponse(LOGIN_RATE_LIMIT_DOC)
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,

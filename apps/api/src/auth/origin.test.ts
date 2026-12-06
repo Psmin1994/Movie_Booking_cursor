@@ -78,6 +78,7 @@ describe("createCorsOptions", () => {
       credentials: true,
       methods: ["GET", "HEAD", "POST"],
       allowedHeaders: ["Content-Type", "X-CSRF-Token"],
+      exposedHeaders: ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
     });
     assert.notEqual(options.origin, ALLOWED);
   });

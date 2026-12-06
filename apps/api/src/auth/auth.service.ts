@@ -13,8 +13,9 @@ import type { LoginDto } from "./dto/login.dto.js";
 import type { SignupDto } from "./dto/signup.dto.js";
 import type { UserResponseDto } from "./dto/user-response.dto.js";
 import type { AccessTokenSubject } from "./jwt.js";
+import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
 import { hashPassword, verifyPassword } from "./password.js";
-import { authenticationRequired } from "./security-error.js";
+import { authenticationRequired, rateLimited } from "./security-error.js";
 import { normalizeEmail, normalizeName } from "./user-input.js";
 
 export const DUMMY_PASSWORD_HASH = Symbol("DUMMY_PASSWORD_HASH");
@@ -46,6 +47,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     @Inject(DUMMY_PASSWORD_HASH) private readonly dummyPasswordHash: string,
+    private readonly loginAttempts: LoginAttemptLimiter,
   ) {}
 
   async signup(dto: SignupDto): Promise<UserResponseDto> {
@@ -69,29 +71,48 @@ export class AuthService {
     }
   }
 
-  // Unknown emails are verified against the dummy hash so both failure paths cost one scrypt.
+  // The account delay and concurrency limit apply before the lookup and scrypt, keyed by
+  // email alone, so they behave the same for existing and unknown accounts.
   async login(dto: LoginDto): Promise<LoginResult> {
     const email = normalizeEmail(dto.email);
-    const found = await this.prisma.client.user.findUnique({
-      where: { email },
-      select: { ...USER_RESPONSE_SELECT, passwordHash: true },
-    });
-
-    const passwordMatches = await verifyPassword(
-      dto.password,
-      found?.passwordHash ?? this.dummyPasswordHash,
+    const outcome = await this.loginAttempts.attempt(email, () =>
+      this.verifyCredentials(email, dto.password),
     );
-    if (found === null || !passwordMatches) {
+    if (outcome.status === "busy") {
+      throw rateLimited();
+    }
+    if (outcome.status === "failed") {
       throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
 
-    const { passwordHash: _passwordHash, ...user } = found;
+    const user = outcome.value;
     const accessTokenJti = createJti();
     return {
       user,
       accessToken: await this.signAccessToken(user.id, accessTokenJti),
       accessTokenJti,
     };
+  }
+
+  // Unknown emails are verified against the dummy hash so both failure paths cost one scrypt.
+  private async verifyCredentials(
+    email: string,
+    password: string,
+  ): Promise<UserResponseDto | null> {
+    const found = await this.prisma.client.user.findUnique({
+      where: { email },
+      select: { ...USER_RESPONSE_SELECT, passwordHash: true },
+    });
+
+    const passwordMatches = await verifyPassword(
+      password,
+      found?.passwordHash ?? this.dummyPasswordHash,
+    );
+    if (found === null || !passwordMatches) {
+      return null;
+    }
+    const { passwordHash: _passwordHash, ...user } = found;
+    return user;
   }
 
   // A valid token for a user that no longer exists is treated as an unauthenticated session.

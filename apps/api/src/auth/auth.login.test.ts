@@ -6,6 +6,7 @@ import { UnauthorizedException } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service.js";
 import { AuthService } from "./auth.service.js";
 import { createJwtService } from "./jwt.js";
+import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
 import { createDummyPasswordHash, hashPassword, parsePasswordHash } from "./password.js";
 
 const JWT_SECRET = "test-jwt-secret-0123456789abcdef";
@@ -48,7 +49,12 @@ function createService(
     },
   };
   const jwtService = createJwtService({ jwtSecret: JWT_SECRET });
-  const service = new AuthService(prisma as unknown as PrismaService, jwtService, dummyHash);
+  const service = new AuthService(
+    prisma as unknown as PrismaService,
+    jwtService,
+    dummyHash,
+    new LoginAttemptLimiter("test-csrf-secret-0123456789abcdef"),
+  );
   return { service, calls };
 }
 

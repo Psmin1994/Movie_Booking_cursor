@@ -5,12 +5,14 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Global, Module, ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { getStorageToken, ThrottlerStorageService } from "@nestjs/throttler";
 import { Prisma } from "@movie-booking/database-prisma";
 import { PrismaService } from "../database/prisma.service.js";
 import { AuthModule } from "./auth.module.js";
 import { AuthService } from "./auth.service.js";
 import { createCsrfBinding, createCsrfToken, verifyCsrfToken } from "./csrf.js";
 import { applyHttpSecurity } from "./http-security.js";
+import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
 import { hashPassword } from "./password.js";
 
 const ENV_KEYS = ["NODE_ENV", "JWT_SECRET", "CSRF_SECRET", "WEB_ORIGINS"] as const;
@@ -143,7 +145,17 @@ async function startApp(nodeEnv: "test" | "production") {
     });
   };
 
-  return { app, base, users, resetUsers, authService: app.get(AuthService) };
+  // Each app owns its in-memory throttler storage. onApplicationShutdown() clears both the
+  // records and the per-hit expirations; clearing `storage` alone would keep stale hits.
+  const throttlerStorage = app.get<ThrottlerStorageService>(getStorageToken());
+  assert.ok(throttlerStorage instanceof ThrottlerStorageService);
+  const loginAttempts = app.get(LoginAttemptLimiter);
+  const resetRateLimits = () => {
+    throttlerStorage.onApplicationShutdown();
+    loginAttempts.onApplicationShutdown();
+  };
+
+  return { app, base, users, resetUsers, resetRateLimits, authService: app.get(AuthService) };
 }
 
 type App = Awaited<ReturnType<typeof startApp>>;
@@ -209,6 +221,7 @@ describe("auth HTTP flow (development/test)", () => {
   });
   beforeEach(async () => {
     await ctx.resetUsers();
+    ctx.resetRateLimits();
   });
 
   describe("GET /api/auth/csrf", () => {
@@ -688,6 +701,9 @@ describe("auth HTTP flow (production)", () => {
   });
   after(async () => {
     await ctx.app.close();
+  });
+  beforeEach(() => {
+    ctx.resetRateLimits();
   });
 
   it("uses __Host- prefixed Secure cookies for binding, login, and deletion", async () => {

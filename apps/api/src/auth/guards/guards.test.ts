@@ -9,6 +9,7 @@ import type { AuthConfig } from "../auth.config.js";
 import { AuthService } from "../auth.service.js";
 import { createCsrfBinding, createCsrfToken } from "../csrf.js";
 import { createJwtService } from "../jwt.js";
+import { LoginAttemptLimiter } from "../login-attempt-limiter.js";
 import { CsrfGuard, CsrfMode } from "./csrf.guard.js";
 import { JwtAuthGuard } from "./jwt-auth.guard.js";
 import { OriginGuard } from "./origin.guard.js";
@@ -72,7 +73,12 @@ async function forbiddenCodeAsync(run: () => Promise<unknown>): Promise<string> 
 }
 
 function createAuthService(): AuthService {
-  return new AuthService({} as PrismaService, createJwtService(CONFIG), "unused");
+  return new AuthService(
+    {} as PrismaService,
+    createJwtService(CONFIG),
+    "unused",
+    new LoginAttemptLimiter(CONFIG.csrfSecret),
+  );
 }
 
 function signManually(payload: object, secret = CONFIG.jwtSecret): string {

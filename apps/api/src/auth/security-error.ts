@@ -1,4 +1,4 @@
-import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { ForbiddenException, HttpException, HttpStatus, UnauthorizedException } from "@nestjs/common";
 
 const MESSAGES = {
   CSRF_TOKEN_MISSING: "CSRF token is missing",
@@ -20,6 +20,17 @@ export function securityForbidden(code: SecurityErrorCode): ForbiddenException {
     code,
     message: MESSAGES[code],
   });
+}
+
+export const RATE_LIMITED_BODY = {
+  statusCode: HttpStatus.TOO_MANY_REQUESTS,
+  error: "Too Many Requests",
+  code: "RATE_LIMITED",
+  message: "Too many requests. Please try again later.",
+} as const;
+
+export function rateLimited(): HttpException {
+  return new HttpException({ ...RATE_LIMITED_BODY }, HttpStatus.TOO_MANY_REQUESTS);
 }
 
 // Missing, expired, forged, and orphaned sessions share one 401 so callers cannot tell them apart.

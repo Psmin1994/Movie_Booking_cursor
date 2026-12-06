@@ -7,6 +7,7 @@ import { isValidId } from "@movie-booking/shared";
 import type { PrismaService } from "../database/prisma.service.js";
 import { AuthService } from "./auth.service.js";
 import { createJwtService } from "./jwt.js";
+import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
 import { verifyPassword } from "./password.js";
 
 interface UserCreateArgs {
@@ -30,7 +31,12 @@ function createService(create: (args: UserCreateArgs) => Promise<unknown>) {
   };
   const jwtService = createJwtService({ jwtSecret: "test-jwt-secret-0123456789abcdef" });
   return {
-    service: new AuthService(prisma as unknown as PrismaService, jwtService, "unused-dummy-hash"),
+    service: new AuthService(
+      prisma as unknown as PrismaService,
+      jwtService,
+      "unused-dummy-hash",
+      new LoginAttemptLimiter("test-csrf-secret-0123456789abcdef"),
+    ),
     calls,
   };
 }
