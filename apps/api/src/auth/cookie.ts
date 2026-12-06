@@ -1,6 +1,9 @@
+import type { CookieOptions } from "express";
 import { ACCESS_TOKEN_TTL_SECONDS, type AuthConfig } from "./auth.config.js";
 
-export interface AuthCookieOptions {
+const CSRF_BINDING_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+export interface AuthCookieOptions extends CookieOptions {
   readonly httpOnly: true;
   readonly secure: boolean;
   readonly sameSite: "lax";
@@ -14,23 +17,30 @@ export interface AuthCookie {
   readonly options: AuthCookieOptions;
 }
 
-/** The subset of the Express response used to write cookies. */
-export interface CookieWriter {
-  cookie(name: string, value: string, options: AuthCookieOptions): unknown;
+export function accessTokenCookie(config: Pick<AuthConfig, "isProduction">): AuthCookie {
+  return authCookie("access_token", config.isProduction, ACCESS_TOKEN_TTL_SECONDS);
+}
+
+export function csrfBindingCookie(config: Pick<AuthConfig, "isProduction">): AuthCookie {
+  return authCookie("csrf_binding", config.isProduction, CSRF_BINDING_TTL_SECONDS);
+}
+
+/** Options for `res.clearCookie`: identical attributes, without Max-Age. */
+export function clearCookieOptions(cookie: AuthCookie): CookieOptions {
+  const { maxAge: _maxAge, ...options } = cookie.options;
+  return options;
 }
 
 // Production must use the __Host- prefix, which requires Secure, Path=/ and no Domain.
-export function accessTokenCookie(
-  config: Pick<AuthConfig, "isProduction">,
-): AuthCookie {
+function authCookie(baseName: string, isProduction: boolean, maxAgeSeconds: number): AuthCookie {
   return {
-    name: config.isProduction ? "__Host-access_token" : "access_token",
+    name: isProduction ? `__Host-${baseName}` : baseName,
     options: {
       httpOnly: true,
-      secure: config.isProduction,
+      secure: isProduction,
       sameSite: "lax",
       path: "/",
-      maxAge: ACCESS_TOKEN_TTL_SECONDS * 1000,
+      maxAge: maxAgeSeconds * 1000,
     },
   };
 }

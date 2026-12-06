@@ -36,6 +36,7 @@ const USER_RESPONSE_SELECT = {
 export interface LoginResult {
   readonly user: UserResponseDto;
   readonly accessToken: string;
+  readonly accessTokenJti: string;
 }
 
 @Injectable()
@@ -84,14 +85,20 @@ export class AuthService {
     }
 
     const { passwordHash: _passwordHash, ...user } = found;
-    return { user, accessToken: await this.issueAccessToken(user.id) };
+    const accessTokenJti = createJti();
+    return {
+      user,
+      accessToken: await this.signAccessToken(user.id, accessTokenJti),
+      accessTokenJti,
+    };
   }
 
   issueAccessToken(userId: string): Promise<string> {
-    return this.jwtService.signAsync({
-      sub: userId,
-      jti: randomBytes(16).toString("base64url"),
-    });
+    return this.signAccessToken(userId, createJti());
+  }
+
+  private signAccessToken(userId: string, jti: string): Promise<string> {
+    return this.jwtService.signAsync({ sub: userId, jti });
   }
 
   async verifyAccessToken(token: string): Promise<AccessTokenSubject | null> {
@@ -120,4 +127,8 @@ export class AuthService {
     }
     return { id: sub, jti };
   }
+}
+
+function createJti(): string {
+  return randomBytes(16).toString("base64url");
 }
