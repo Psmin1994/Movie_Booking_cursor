@@ -10,10 +10,10 @@ import { Prisma } from "@movie-booking/database-prisma";
 import { PrismaService } from "../database/prisma.service.js";
 import { AuthModule } from "./auth.module.js";
 import { AuthService } from "./auth.service.js";
-import { createCsrfBinding, createCsrfToken, verifyCsrfToken } from "./csrf.js";
+import { createCsrfBinding, createCsrfToken, CSRF_AUTH_TTL_SECONDS, verifyCsrfToken } from "./csrf.js";
 import { applyHttpSecurity } from "./http-security.js";
 import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
-import { hashPassword } from "./password.js";
+import { hashPassword, parsePasswordHash, verifyPassword } from "./password.js";
 
 const ENV_KEYS = ["NODE_ENV", "JWT_SECRET", "CSRF_SECRET", "WEB_ORIGINS"] as const;
 const JWT_SECRET = "test-jwt-secret-0123456789abcdef";
@@ -312,6 +312,18 @@ describe("auth HTTP flow (development/test)", () => {
       assert.equal(response.status, 201);
     });
 
+    it("rejects a disallowed or malformed Referer when Origin is absent", async () => {
+      const jar = new CookieJar();
+      const { csrfToken } = await getCsrf(ctx, jar);
+
+      for (const referer of ["http://evil.example/signup", "not a url", "ftp://localhost:3000/signup"]) {
+        const response = await post(ctx, "/auth/signup", SIGNUP_BODY, { jar, csrfToken, origin: null, referer });
+        assert.equal(response.status, 403, referer);
+        assert.equal(await errorCode(response), "ORIGIN_NOT_ALLOWED", referer);
+      }
+      assert.equal(ctx.users.has(SIGNUP_BODY.email), false);
+    });
+
     it("rejects a missing CSRF token", async () => {
       const jar = new CookieJar();
       await getCsrf(ctx, jar);
@@ -607,6 +619,25 @@ describe("auth HTTP flow (development/test)", () => {
       assert.equal(relogin.status, 200);
     });
 
+    it("rejects an authenticated token at the 60 minute TTL while the session is valid", async () => {
+      const jar = new CookieJar();
+      const { jti } = await loginWithJar(ctx, jar);
+      const accessToken = jar.get("access_token");
+      const now = Math.floor(Date.now() / 1000);
+
+      const expired = createCsrfToken(CSRF_SECRET, "auth", jti, now - CSRF_AUTH_TTL_SECONDS);
+      const rejected = await post(ctx, "/auth/logout", {}, { jar, csrfToken: expired });
+      assert.equal(rejected.status, 403);
+      assert.equal(await errorCode(rejected), "CSRF_TOKEN_EXPIRED");
+      assert.deepEqual(rejected.headers.getSetCookie(), []);
+      assert.equal(jar.get("access_token"), accessToken);
+
+      const almostExpired = createCsrfToken(CSRF_SECRET, "auth", jti, now - CSRF_AUTH_TTL_SECONDS + 60);
+      const accepted = await post(ctx, "/auth/logout", {}, { jar, csrfToken: almostExpired });
+      assert.equal(accepted.status, 200);
+      assert.equal(jar.get("access_token"), undefined);
+    });
+
     it("rejects an anonymous token while the session is valid", async () => {
       const jar = new CookieJar();
       const { csrfToken: anonToken } = await getCsrf(ctx, jar);
@@ -665,6 +696,74 @@ describe("auth HTTP flow (development/test)", () => {
       assert.equal(rejected.status, 403);
       assert.deepEqual(rejected.headers.getSetCookie(), []);
       assert.equal(loggedIn.get("access_token"), accessToken);
+    });
+  });
+
+  describe("auth lifecycle", () => {
+    it("signs up, logs in as the new user, reads the profile, and logs out over one cookie jar", async () => {
+      const jar = new CookieJar();
+      const { csrfToken: anonToken } = await getCsrf(ctx, jar);
+      const binding = jar.get("csrf_binding");
+      assert.ok(binding);
+      assert.equal(ctx.users.has(SIGNUP_BODY.email), false);
+
+      const signup = await post(ctx, "/auth/signup", SIGNUP_BODY, { jar, csrfToken: anonToken });
+      assert.equal(signup.status, 201);
+      const profile = (await signup.json()) as { id: string; email: string; name: string; createdAt: string };
+      assert.deepEqual(signup.headers.getSetCookie(), []);
+      assert.equal(jar.get("csrf_binding"), binding);
+
+      const stored = ctx.users.get(SIGNUP_BODY.email);
+      assert.ok(stored);
+      assert.equal(stored.id, profile.id);
+      assert.notEqual(stored.passwordHash, SIGNUP_BODY.password);
+      assert.equal(stored.passwordHash.includes(SIGNUP_BODY.password), false);
+      assert.doesNotThrow(() => parsePasswordHash(stored.passwordHash));
+      assert.equal(await verifyPassword(SIGNUP_BODY.password, stored.passwordHash), true);
+
+      const login = await post(
+        ctx,
+        "/auth/login",
+        { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password },
+        { jar, csrfToken: anonToken },
+      );
+      assert.equal(login.status, 200);
+      const loginBody = (await login.json()) as { user: typeof profile; csrfToken: string };
+      assert.deepEqual(loginBody.user, profile);
+      const loginCookies = setCookies(login);
+      assert.equal(isDeletion(loginCookies.get("csrf_binding")!), true);
+      const accessToken = jar.get("access_token");
+      assert.ok(accessToken);
+      assert.equal(loginCookies.get("access_token")!.attributes.has("httponly"), true);
+      assert.equal(jar.get("csrf_binding"), undefined);
+
+      const subject = await ctx.authService.verifyAccessToken(accessToken);
+      assert.ok(subject);
+      assert.equal(subject.id, profile.id);
+      assert.match(loginBody.csrfToken, /^v1\.auth\./);
+      assert.deepEqual(verifyCsrfToken(CSRF_SECRET, loginBody.csrfToken, "auth", subject.jti), { valid: true });
+
+      const me = await getMe(ctx, jar);
+      assert.equal(me.status, 200);
+      const meText = await me.text();
+      assert.deepEqual(JSON.parse(meText), profile);
+      assert.equal(meText.includes("passwordHash"), false);
+      assert.equal(meText.includes(stored.passwordHash), false);
+
+      const logout = await post(ctx, "/auth/logout", {}, { jar, csrfToken: loginBody.csrfToken });
+      assert.equal(logout.status, 200);
+      const logoutCookies = setCookies(logout);
+      assert.equal(isDeletion(logoutCookies.get("access_token")!), true);
+      assert.equal(jar.get("access_token"), undefined);
+      const newBinding = logoutCookies.get("csrf_binding")!;
+      assert.equal(isDeletion(newBinding), false);
+      assert.notEqual(newBinding.value, binding);
+      assert.equal(jar.get("csrf_binding"), newBinding.value);
+      const { csrfToken: newAnonToken } = (await logout.json()) as { csrfToken: string };
+      assert.match(newAnonToken, /^v1\.anon\./);
+      assert.deepEqual(verifyCsrfToken(CSRF_SECRET, newAnonToken, "anon", newBinding.value), { valid: true });
+
+      assert.equal((await getMe(ctx, jar)).status, 401);
     });
   });
 

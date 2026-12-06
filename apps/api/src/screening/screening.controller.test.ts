@@ -1,17 +1,21 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Global, Module, ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { getStorageToken, ThrottlerStorageService } from "@nestjs/throttler";
 import { PrismaService } from "../database/prisma.service.js";
 import { AuthModule } from "../auth/auth.module.js";
-import { createCsrfToken } from "../auth/csrf.js";
+import { createCsrfToken, CSRF_AUTH_TTL_SECONDS } from "../auth/csrf.js";
 import { applyHttpSecurity } from "../auth/http-security.js";
+import { LoginAttemptLimiter } from "../auth/login-attempt-limiter.js";
 import { hashPassword } from "../auth/password.js";
 import { ScreeningModule } from "./screening.module.js";
 
 const ENV_KEYS = ["NODE_ENV", "JWT_SECRET", "CSRF_SECRET", "WEB_ORIGINS", "ALLOW_DEV_SCREENING_CREATE"] as const;
+const JWT_SECRET = "test-jwt-secret-0123456789abcdef";
 const CSRF_SECRET = "test-csrf-secret-0123456789abcdef";
 const WEB_ORIGIN = "http://localhost:3000";
 const PASSWORD = "correct password";
@@ -55,7 +59,7 @@ class CookieJar {
 function setEnv(nodeEnv: "test" | "production", allowDevCreate: boolean): Record<string, string | undefined> {
   const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
   process.env.NODE_ENV = nodeEnv;
-  process.env.JWT_SECRET = "test-jwt-secret-0123456789abcdef";
+  process.env.JWT_SECRET = JWT_SECRET;
   process.env.CSRF_SECRET = CSRF_SECRET;
   process.env.WEB_ORIGINS = WEB_ORIGIN;
   process.env.ALLOW_DEV_SCREENING_CREATE = allowDevCreate ? "true" : "false";
@@ -121,7 +125,16 @@ async function startApp() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
   await app.listen(0, "127.0.0.1");
   const { port } = app.getHttpServer().address() as AddressInfo;
-  return { app, base: `http://127.0.0.1:${port}/api`, created };
+
+  const throttlerStorage = app.get<ThrottlerStorageService>(getStorageToken());
+  assert.ok(throttlerStorage instanceof ThrottlerStorageService);
+  const loginAttempts = app.get(LoginAttemptLimiter);
+  const resetRateLimits = () => {
+    throttlerStorage.onApplicationShutdown();
+    loginAttempts.onApplicationShutdown();
+  };
+
+  return { app, base: `http://127.0.0.1:${port}/api`, created, resetRateLimits };
 }
 
 type App = Awaited<ReturnType<typeof startApp>>;
@@ -157,6 +170,18 @@ async function errorBody(response: Response): Promise<{ code?: string; message: 
   return (await response.json()) as { code?: string; message: string };
 }
 
+function accessTokenJti(jar: CookieJar): string {
+  const [, payload] = jar.get("access_token")!.split(".");
+  return (JSON.parse(Buffer.from(payload, "base64url").toString()) as { jti: string }).jti;
+}
+
+function expiredAccessToken(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const data = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: USER_ID, jti: "old", iat: now - 3601, exp: now - 1 })}`;
+  return `${data}.${crypto.createHmac("sha256", JWT_SECRET).update(data).digest("base64url")}`;
+}
+
 describe("POST /api/screenings (development/test)", () => {
   let ctx: App;
   let saved: Record<string, string | undefined>;
@@ -171,6 +196,7 @@ describe("POST /api/screenings (development/test)", () => {
   beforeEach(() => {
     process.env.ALLOW_DEV_SCREENING_CREATE = "true";
     ctx.created.length = 0;
+    ctx.resetRateLimits();
   });
 
   it("creates the screening when the dev guard, origin, JWT, and authenticated CSRF all pass", async () => {
@@ -212,6 +238,51 @@ describe("POST /api/screenings (development/test)", () => {
       error: "Unauthorized",
     });
     assert.equal(ctx.created.length, 0);
+  });
+
+  it("rejects a missing or null Origin after the dev guard passes, even with a valid session", async () => {
+    const { jar, authToken } = await login(ctx);
+
+    const missing = await post(ctx, "/screenings", CREATE_BODY, { jar, csrfToken: authToken, origin: null });
+    assert.equal(missing.status, 403);
+    assert.equal((await errorBody(missing)).code, "ORIGIN_MISSING");
+
+    const nullOrigin = await post(ctx, "/screenings", CREATE_BODY, { jar, csrfToken: authToken, origin: "null" });
+    assert.equal(nullOrigin.status, 403);
+    assert.equal((await errorBody(nullOrigin)).code, "ORIGIN_NOT_ALLOWED");
+    assert.equal(ctx.created.length, 0);
+  });
+
+  it("returns 401 for an expired access JWT before checking the CSRF token", async () => {
+    const { authToken } = await login(ctx);
+    const jar = new CookieJar();
+    jar.store(new Response(null, { headers: { "set-cookie": `access_token=${expiredAccessToken()}` } }));
+
+    const response = await post(ctx, "/screenings", CREATE_BODY, { jar, csrfToken: authToken });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), {
+      statusCode: 401,
+      message: "Authentication required",
+      error: "Unauthorized",
+    });
+    assert.equal(ctx.created.length, 0);
+  });
+
+  it("rejects an authenticated CSRF token at the 60 minute TTL", async () => {
+    const { jar } = await login(ctx);
+    const jti = accessTokenJti(jar);
+    const now = Math.floor(Date.now() / 1000);
+
+    const expired = createCsrfToken(CSRF_SECRET, "auth", jti, now - CSRF_AUTH_TTL_SECONDS);
+    const rejected = await post(ctx, "/screenings", CREATE_BODY, { jar, csrfToken: expired });
+    assert.equal(rejected.status, 403);
+    assert.equal((await errorBody(rejected)).code, "CSRF_TOKEN_EXPIRED");
+    assert.equal(ctx.created.length, 0);
+
+    const almostExpired = createCsrfToken(CSRF_SECRET, "auth", jti, now - CSRF_AUTH_TTL_SECONDS + 60);
+    const accepted = await post(ctx, "/screenings", CREATE_BODY, { jar, csrfToken: almostExpired });
+    assert.equal(accepted.status, 201);
+    assert.equal(ctx.created.length, 1);
   });
 
   it("returns 401 for an invalid access cookie even with a CSRF token", async () => {
