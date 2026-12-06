@@ -1,0 +1,104 @@
+---
+description: apps/api/src domain-first 디렉터리 구조와 파일 배치 원칙
+globs: apps/api/src/**/*
+alwaysApply: false
+---
+
+# Backend 디렉터리 구조
+
+이 Rule은 `apps/api/src`의 디렉터리 구조와 파일 배치만 정의한다.
+Endpoint 의미는 `api-design`이, Service 묶기·분리는 `use-case-organization`이 담당한다.
+
+## 1. Domain-first 구조
+
+`apps/api/src`는 **domain-first**를 사용한다.
+
+현재 API Foundation에 있는 구조:
+
+```text
+apps/api/src/
+├── app/              # health 등 애플리케이션 공통
+├── database/         # PrismaService, DatabaseModule
+├── main.ts
+└── app.module.ts
+```
+
+도메인 구현 시점에 추가하는 예시 (지금은 만들지 않음):
+
+```text
+apps/api/src/
+├── movie/            # Movie 도메인 구현 시 생성
+└── screening/        # Screening·Screen 좌석 등 구현 시 생성
+```
+
+비즈니스 도메인 코드는 해당 도메인 디렉터리 안에 둔다.
+`movie/`, `screening/`을 포함해, 아직 구현하지 않은 `auth/`, `booking/`, `payment/`, `refund/` 등 **빈 디렉터리를 미리 만들지 않는다.**
+해당 도메인은 실제로 필요할 때 추가한다.
+
+## 2. Domain 내부 배치
+
+도메인 안에는 **실제로 필요한** 파일·폴더만 둔다.
+
+우선 사용하는 형태:
+
+- `<domain>.module.ts`
+- `*.controller.ts`
+- `*.service.ts`
+- `dto/` (입력·출력 DTO)
+
+NestJS module과 도메인 상수 등은 도메인 디렉터리에 둔다.
+
+`controller/`, `service/` 같은 하위 폴더는 파일이 늘어 실제 정리가 필요할 때만 만든다.
+**`use-case/` 디렉터리 이름을 강제하지 않는다.** Use Case는 Service의 공개 메서드로 표현한다.
+
+## 3. Repository 배치
+
+`repository/`는 모든 도메인에 두지 않는다.
+
+다음처럼 **트랜잭션 또는 다중 모델 접근 복잡도**가 있을 때만 도메인 안에 둔다.
+
+- Screening 생성과 ScreeningSeat 일괄 생성 등
+
+Movie·Seat처럼 Service가 `PrismaService`로 단순 조회하면 충분한 경우 Repository를 만들지 않는다.
+Generic Repository는 도입하지 않는다.
+
+## 4. Cross-cutting
+
+특정 비즈니스 도메인에 속하지 않는 공통 영역:
+
+- `app/` — Health 등
+- `database/` — PrismaService 및 DatabaseModule (`apps/api` 소유)
+
+Prisma **Schema / Migration / Generated Client**는 `packages/database-prisma` 소유이며 이 Rule의 배치 대상이 아니다.
+
+## 5. 금지 구조
+
+`apps/api/src` 바로 아래에 전역 책임 디렉터리를 만들지 않는다.
+
+```text
+apps/api/src/
+├── controllers/
+├── services/
+├── repositories/
+└── dto/
+```
+
+비즈니스 책임은 도메인 안에서 관리한다.
+
+## 6. 새 Domain·파일 판단 순서
+
+1. 어느 비즈니스 domain에 속하는가?
+2. 해당 domain 디렉터리가 있는가? 없으면 **실제 구현 시점에** 만든다.
+3. 파일 책임은 무엇인가?
+4. 기존 패턴(`*.service.ts`, `dto/` 등)으로 충분한가?
+5. 하위 폴더는 실제 필요성이 있을 때만 추가한다.
+
+디렉터리 규칙에 맞추기 위해 파일 책임을 억지로 바꾸지 않는다.
+관련 없는 파일을 일괄 이동하지 않는다.
+
+## 7. 다른 Rule과의 관계
+
+- Monorepo·패키지 소유: `project-architecture`
+- Endpoint resource/action: `api-design`
+- Service 묶기·분리: `use-case-organization`
+- 환경변수: `api-environment-configuration`

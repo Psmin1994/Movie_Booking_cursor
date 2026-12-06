@@ -1,10 +1,10 @@
 {
   "extends": "@movie-booking/typescript-config/base.json",
   "compilerOptions": {
-    "rootDir": ".",
+    "rootDir": "src",
     "outDir": "dist",
-    "noEmit": true,
+    "noEmit": false,
     "types": ["node"]
   },
-  "include": ["prisma7.config.ts"]
+  "include": ["src/**/*.ts"]
 }

@@ -1,0 +1,16 @@
+name: movie_booking_cursor_dev
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: movie_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.dev}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:

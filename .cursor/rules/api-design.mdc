@@ -1,0 +1,111 @@
+---
+description: Backend API endpoint의 resource/action 설계와 Controller 계약 원칙
+globs: apps/api/src/**/*.ts
+alwaysApply: false
+---
+
+# API 설계
+
+이 Rule은 Backend endpoint의 resource/action 의미와 Controller 계약을 정의한다.
+디렉터리 배치는 `backend-directory-structure`가, Service 묶기·분리는 `use-case-organization`이 담당한다.
+
+## 1. 설계 순서
+
+Endpoint를 정할 때 다음 순서를 따른다.
+
+1. Use Case를 먼저 명확히 한다.
+2. Resource와 Action으로 표현한다.
+3. HTTP Method와 Path를 고른다.
+
+Path를 먼저 정한 뒤 Use Case를 끼워 맞추지 않는다.
+
+## 2. Resource-oriented Endpoint
+
+도메인 자원을 다루는 기본 형태는 다음과 같다.
+
+```text
+GET    /movies
+GET    /movies/:id
+POST   /movies
+PATCH  /movies/:id
+DELETE /movies/:id
+```
+
+Resource 이름과 Path는 명확한 이유가 없으면 일치시킨다.
+
+## 3. Domain Action Endpoint
+
+단순 CRUD로 표현하기 어려운 도메인 동작은 **도메인 액션 endpoint**로 표현한다.
+
+```text
+POST /screenings
+POST /bookings/:id/confirm
+POST /payments/:id/complete
+POST /refunds/:id/complete
+```
+
+HTTP Method만으로 의미를 억지로 맞추지 않는다.
+`POST /bookings/:id/confirm`처럼 동작이 Path에 드러나게 한다.
+
+Booking·Payment·Refund 예시는 **미래 단계 참고**이며, C02에서 해당 API를 구현하라는 뜻이 아니다.
+Auth는 C03, Booking은 C04, Payment 이상은 C05+에서 결정한다.
+
+## 4. 원자적 생성
+
+생성 Use Case가 관련 데이터를 함께 만들어야 하면 **하나의 생성 endpoint**로 표현한다.
+
+예시 (의미만):
+
+```text
+POST /screenings
+```
+
+요청으로 Screen·Movie·시작 시각 등을 받고, Screening과 ScreeningSeat를 원자적으로 생성한다.
+관련 자원마다 별도 create endpoint로 쪼개어 클라이언트가 순서를 맞추게 하지 않는다.
+
+## 5. Namespace 예외
+
+다음만 예외로 둔다.
+
+- `/health` — 애플리케이션 상태
+- `/auth/*` — 인증 관련 (C03에서 도입)
+
+그 외 비즈니스 API는 resource 또는 domain action 형태를 우선한다.
+
+## 6. Controller와 Service
+
+Controller 책임:
+
+- HTTP Method / Path
+- Request·Response DTO
+- Validation·Swagger(OpenAPI) 데코레이터
+- Service 호출과 HTTP 응답 매핑
+
+Service 책임:
+
+- 업무 규칙과 Use Case 실행
+- 영속성 접근 조율
+
+Controller에 업무 규칙을 넣지 않는다.
+Service에 HTTP 세부(status code 매핑 남발, request 객체 전달 등)를 넣지 않는다.
+
+## 7. Global Prefix
+
+애플리케이션 전역 prefix `/api`는 Nest 애플리케이션 설정에서 처리한다.
+개별 Controller path에 `/api`를 중복으로 붙이지 않는다.
+
+Swagger 문서 경로(`/api/docs` 등)는 애플리케이션 bootstrap 설정으로 둔다.
+
+## 8. 하지 않을 것
+
+- **API Response Envelope 강제 금지** — `{ success, data }` 형태로 모든 응답을 감싸지 않는다. DTO를 직접 반환한다.
+- 기존 API를 일괄적으로 다른 스타일로 바꾸지 않는다.
+- Orval·API Client 생성 파이프라인을 이 Rule에서 의무화하지 않는다. (현재 Orval은 defer)
+- Generic Repository, CQRS, Event Bus를 endpoint 설계 전제로 두지 않는다.
+
+## 9. 다른 Rule과의 관계
+
+- Monorepo·계약 흐름: `project-architecture`
+- 디렉터리 배치: `backend-directory-structure`
+- Use Case를 Service에 묶는 기준: `use-case-organization`
+- 환경변수: `api-environment-configuration`

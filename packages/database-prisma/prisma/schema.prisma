@@ -6,3 +6,67 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id           String   @id @db.VarChar(22)
+  email        String   @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model Movie {
+  id          String      @id @db.VarChar(22)
+  title       String
+  description String?
+  posterUrl   String?
+  runtime     Int
+  releaseDate DateTime    @db.Date
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+  screenings  Screening[]
+}
+
+model Screen {
+  id         String      @id @db.VarChar(22)
+  number     Int         @unique
+  floor      Int
+  screenType String
+  seats      Seat[]
+  screenings Screening[]
+}
+
+model Seat {
+  id             String          @id @db.VarChar(22)
+  screenId       String          @db.VarChar(22)
+  row            String
+  number         Int
+  seatType       String
+  screen         Screen          @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  screeningSeats ScreeningSeat[]
+
+  @@unique([screenId, row, number])
+}
+
+model Screening {
+  id       String          @id @db.VarChar(22)
+  movieId  String          @db.VarChar(22)
+  screenId String          @db.VarChar(22)
+  startAt  DateTime        @db.Timestamptz(3)
+  movie    Movie           @relation(fields: [movieId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  screen   Screen          @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  seats    ScreeningSeat[]
+
+  @@unique([screenId, startAt])
+}
+
+model ScreeningSeat {
+  id          String    @id @db.VarChar(22)
+  screeningId String    @db.VarChar(22)
+  seatId      String    @db.VarChar(22)
+  status      String
+  screening   Screening @relation(fields: [screeningId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  seat        Seat      @relation(fields: [seatId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([screeningId, seatId])
+}

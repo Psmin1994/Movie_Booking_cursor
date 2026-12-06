@@ -1,0 +1,76 @@
+---
+description: Backend 도메인 Service에 Use Case를 묶고 분리하는 기준
+globs: apps/api/src/**/*.ts
+alwaysApply: false
+---
+
+# Use Case 조직
+
+이 Rule은 도메인 Service에 Use Case를 묶고 분리하는 기준만 정의한다.
+디렉터리 이름은 `backend-directory-structure`가, HTTP endpoint 의미는 `api-design`이 담당한다.
+
+## 1. 기본 원칙
+
+관련 Use Case는 **도메인 Service의 공개 메서드**로 그룹화한다.
+
+우선은 도메인당 **하나의 Service**로 시작한다.
+
+```text
+Controller → Domain Service → PrismaService (또는 필요한 경우 Repository)
+```
+
+Controller가 Service를 직접 호출한다.
+Use Case마다 Controller와 Service 사이에 얇은 전달 Wrapper를 두지 않는다.
+
+현재 확정 흐름은 **Controller → Service → PrismaService**이다.
+PrismaService 소유는 `apps/api`의 `database/`이다.
+
+## 2. 분리 기준
+
+Service를 쪼갤 때는 다음이 있을 때만 한다.
+
+- 실제 복잡도 증가
+- 변경 이유(책임)의 분리 필요
+- 트랜잭션·다중 모델 조율 범위가 한 Service에 과도하게 몰림
+
+이름만 Use Case처럼 보이게 클래스를 늘리지 않는다.
+**모든 Use Case를 독립 클래스로 만들지 않는다.**
+
+## 3. C02 적용 예
+
+### Movie
+
+Movie 조회·목록은 **단일 `MovieService`**로 시작한다.
+Service에서 `PrismaService`를 직접 사용한다. Movie용 Repository는 두지 않는다.
+
+### Seat / Screen 조회
+
+단순 좌석·스크린 조회도 Service에서 `PrismaService`를 직접 사용한다.
+복잡도가 없으면 Repository를 추가하지 않는다.
+
+### Screening
+
+Screening 생성처럼 Screening과 ScreeningSeat를 한 트랜잭션으로 다루는 경우,
+**트랜잭션·다중 모델 복잡도**에 따라 Screening Repository를 **선택**할 수 있다.
+복잡도가 없다면 Service에서 Prisma 트랜잭션을 직접 다루어도 된다.
+
+## 4. 금지 패턴
+
+- Generic Repository 계층 강제
+- CQRS / Event Bus를 Use Case 구성의 기본으로 두기
+- `use-case/` 디렉터리와 1:1 클래스 매핑 강제
+- Controller → UseCaseClass → Service → Repository처럼 의미 없는 계층 추가
+
+## 5. 미래 단계
+
+Booking 관련 Use Case의 Service 세분화(확정·만료·취소 등)는 **C04에서 결정**한다.
+이 Rule에 Booking 세분 구조를 현재 의무로 적지 않는다.
+
+Auth는 C03, Payment 이상은 C05+에서 해당 도메인 Service 구성을 정한다.
+
+## 6. 다른 Rule과의 관계
+
+- 디렉터리·Repository 폴더 배치: `backend-directory-structure`
+- Endpoint resource/action: `api-design`
+- Prisma 패키지 소유·monorepo: `project-architecture`
+- 환경변수: `api-environment-configuration`
