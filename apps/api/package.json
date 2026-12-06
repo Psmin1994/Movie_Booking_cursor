@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file-if-exists=../../.env.dev .build/main.js"
+    "start": "node --env-file-if-exists=../../.env.dev .build/main.js",
+    "test": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('.build/test', { recursive: true, force: true });\" && tsc -p tsconfig.test.json && node --test \".build/test/**/*.test.js\""
   },
   "dependencies": {
     "@movie-booking/shared": "workspace:*",
