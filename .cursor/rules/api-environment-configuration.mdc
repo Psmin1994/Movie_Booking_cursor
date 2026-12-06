@@ -7,7 +7,7 @@ alwaysApply: false
 # API 환경변수 구성
 
 이 Rule은 **개발 환경**에서 API·Prisma가 쓰는 환경변수의 원천, 로딩, Secret 취급, 문서화만 정의한다.
-C02 축소본이다. Auth·JWT 등 C03 확장은 맨 아래 메모만 둔다.
+C02 축소본에 C03 인증 환경변수를 더한 범위다. 인증 정책 자체는 `auth-security`가 담당한다.
 
 ## 1. 단일 원천
 
@@ -28,28 +28,52 @@ C02 축소본이다. Auth·JWT 등 C03 확장은 맨 아래 메모만 둔다.
 - Prisma CLI 및 DB 관련 Guard·스크립트도 **root `.env.dev`** 를 사용한다.
 - 런타임에서 환경변수를 **소비하는 주체는 API 프로세스**이다.
 - Generated Client·패키지 코드가 독자 env 파일을 읽도록 만들지 않는다.
+- `.env.dev`는 개발 전용이다. 운영 환경은 `.env.dev`를 사용하지 않으며, 운영 서버에 `.env.dev`를 두지 않는다.
+  현재 `start` 스크립트는 파일이 있으면 로드하므로, 운영 환경변수 주입 방식은 운영 배포 준비 단계에서 별도로 정한다.
 
 ## 3. Secret과 안전
 
 - Secret을 소스 코드에 하드코딩하지 않는다.
-- Secret·연결 문자열(`POSTGRES_PASSWORD`, `DATABASE_URL` 등)을 로그에 출력하지 않는다.
+- Secret·연결 문자열(`POSTGRES_PASSWORD`, `DATABASE_URL`, `JWT_SECRET`, `CSRF_SECRET` 등)을 로그·오류 메시지·문서·보고서에 출력하지 않는다.
+- 실제 Secret을 Git에 Commit하지 않는다. `.env*`는 `.gitignore` 대상이며 `*.example`만 추적한다.
 - **필수** 환경변수가 없거나 명백히 잘못되면 **fail-fast** 한다. 선택 변수는 아래 표의 기본값 규칙을 따른다.
+- `.env.dev.example`의 Secret placeholder는 그대로 복사하면 기동 검증에 실패하도록 최소 길이보다 짧게 둔다.
 
-## 4. C02에서 다루는 변수
+## 4. 다루는 변수
 
 | 변수 | 필수 | 역할 |
 |------|------|------|
 | `DATABASE_URL` | 필수 | Prisma·API가 쓰는 PostgreSQL **연결 문자열**. 누락·빈 값이면 fail-fast. Compose 초기 비밀번호(`POSTGRES_PASSWORD`)와 혼동하지 않는다. |
 | `POSTGRES_PASSWORD` | Compose에 필요 | 개발용 PostgreSQL Compose 컨테이너 **초기 비밀번호**. root `.env.dev`에서 제공. `.env.dev.example`에는 실제 비밀번호 대신 placeholder만 둔다. API 런타임 연결에는 `DATABASE_URL`을 사용한다. |
 | `PORT` | 선택 | API HTTP 포트. 미지정 시 구현 기본값 **3000**을 사용한다. |
-| `NODE_ENV` | 권장 | 실행 환경 구분 (예: development) |
-| `ALLOW_DEV_SCREENING_CREATE` | 정책에 따라 | 개발용 Screening 생성 허용 여부 |
+| `NODE_ENV` | 필수 | `development` / `test` / `production` 중 하나. 누락·빈 값·그 외 값이면 Auth 설정 로딩에서 fail-fast. 역할은 §5. |
+| `ALLOW_DEV_SCREENING_CREATE` | 정책에 따라 | 개발용 Screening 생성 허용 여부. `NODE_ENV`가 `development`·`test`이고 값이 정확히 `true`일 때만 허용한다. |
+| `JWT_SECRET` | 필수 | Access Token(JWT) 서명 Secret. UTF-8 **32바이트 이상**. 누락·빈 값·길이 미달이면 fail-fast. |
+| `CSRF_SECRET` | 필수 | CSRF Token HMAC Secret. UTF-8 **32바이트 이상**. `JWT_SECRET`과 같으면 fail-fast. Login 계정 보호 키 HMAC에도 도메인 분리된 입력으로 재사용한다. |
+| `WEB_ORIGINS` | 필수 | 쉼표로 구분한 명시적 Origin 목록. CORS와 Origin 검증의 단일 기준. 각 항목은 `http`/`https`이고 `new URL(x).origin === x`여야 한다(경로·끝 슬래시 금지). `*`·`null`·빈 항목이면 fail-fast. |
+
+`JWT_SECRET`과 `CSRF_SECRET`은 서로 독립적으로 생성한다.
+
+```text
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
 
 키 이름·예시 값(placeholder)은 `.env.dev.example`에 문서화한다.
 실제 값은 `.env.dev`에만 둔다 (gitignore 대상).
 각 변수의 필수 여부와 기본값은 위 표와 실제 구현을 일치시킨다.
 
-## 5. C02에서 강제하지 않는 것
+## 5. `NODE_ENV`의 환경별 역할
+
+| 값 | Auth Cookie | Screening 생성 |
+|---|---|---|
+| `development` | `access_token`, `csrf_binding` / `Secure` 없음 | `ALLOW_DEV_SCREENING_CREATE=true`일 때만 허용 |
+| `test` | `development`와 같음 | `development`와 같음 |
+| `production` | `__Host-access_token`, `__Host-csrf_binding` / `Secure` 강제 | 항상 403 |
+
+- Cookie 정책은 `NODE_ENV`에서만 파생한다. Cookie 접두사·Secure를 따로 켜고 끄는 환경변수는 두지 않는다.
+- `production`의 `Secure` Cookie는 HTTPS 전제다. HTTPS가 아닌 환경을 `production`으로 실행하지 않는다.
+
+## 6. 강제하지 않는 것
 
 다음을 **현재 의무로 두지 않는다.**
 
@@ -59,15 +83,21 @@ C02 축소본이다. Auth·JWT 등 C03 확장은 맨 아래 메모만 둔다.
 - `apps/api/.env` 생성·사용 권장
 
 단순한 읽기와 fail-fast로 충분하면 그대로 둔다.
+Auth 변수는 `apps/api/src/auth/auth.config.ts`의 `loadAuthConfig`에서 기동 시 검증한다.
 
-## 6. C03 이후 (메모)
+## 7. 운영 배포 전 결정 사항
 
-Auth·JWT·Cookie 등 인증 관련 환경변수와 검증 강화는 **C03에서 확장**한다.
-이 파일에 C03 상세 규칙을 현재 적용 사항처럼 적지 않는다.
+다음은 아직 구현하지 않았으며, 운영 배포 준비 단계에서 결정한다.
 
-## 7. 다른 Rule과의 관계
+- 운영 환경변수·Secret 주입 방식
+- Reverse Proxy 뒤의 Client IP 신뢰 설정(`trust proxy`). 현재 미설정이며 관련 환경변수도 없다.
+
+확정 전에는 위 항목을 위한 환경변수를 임의로 추가하지 않는다.
+
+## 8. 다른 Rule과의 관계
 
 - Monorepo·패키지 경계: `project-architecture`
 - API 소스 디렉터리: `backend-directory-structure`
 - Endpoint·Controller: `api-design`
 - Service 구성: `use-case-organization`
+- 인증·CSRF·Origin·Rate Limit 정책: `auth-security`
