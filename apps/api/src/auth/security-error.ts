@@ -1,4 +1,4 @@
-import { ForbiddenException } from "@nestjs/common";
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 
 const MESSAGES = {
   CSRF_TOKEN_MISSING: "CSRF token is missing",
@@ -20,4 +20,9 @@ export function securityForbidden(code: SecurityErrorCode): ForbiddenException {
     code,
     message: MESSAGES[code],
   });
+}
+
+// Missing, expired, forged, and orphaned sessions share one 401 so callers cannot tell them apart.
+export function authenticationRequired(): UnauthorizedException {
+  return new UnauthorizedException("Authentication required");
 }

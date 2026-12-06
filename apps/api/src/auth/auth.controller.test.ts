@@ -90,7 +90,13 @@ async function startApp(nodeEnv: "test" | "production") {
   const fakePrisma = {
     client: {
       user: {
-        findUnique: async ({ where }: { where: { email: string } }) => users.get(where.email) ?? null,
+        findUnique: async ({ where, select }: { where: { email?: string; id?: string }; select: Record<string, boolean> }) => {
+          const row = where.email !== undefined
+            ? users.get(where.email)
+            : [...users.values()].find((user) => user.id === where.id);
+          if (row === undefined) return null;
+          return Object.fromEntries(Object.keys(select).filter((key) => select[key]).map((key) => [key, row[key as keyof typeof row]]));
+        },
         create: async ({ data }: { data: { id: string; email: string; name: string; passwordHash: string } }) => {
           if (users.has(data.email)) {
             throw new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "test" });
@@ -137,10 +143,30 @@ async function startApp(nodeEnv: "test" | "production") {
     });
   };
 
-  return { app, base, resetUsers, authService: app.get(AuthService) };
+  return { app, base, users, resetUsers, authService: app.get(AuthService) };
 }
 
 type App = Awaited<ReturnType<typeof startApp>>;
+
+async function loginWithJar(ctx: App, jar: CookieJar): Promise<{ authToken: string; jti: string }> {
+  const { csrfToken } = await getCsrf(ctx, jar);
+  const response = await post(ctx, "/auth/login", LOGIN_BODY, { jar, csrfToken });
+  assert.equal(response.status, 200);
+  const { csrfToken: authToken } = (await response.json()) as { csrfToken: string };
+  const subject = await ctx.authService.verifyAccessToken(jar.get("access_token") ?? jar.get("__Host-access_token")!);
+  return { authToken, jti: subject!.jti };
+}
+
+function getMe(ctx: App, jar: CookieJar): Promise<Response> {
+  return fetch(`${ctx.base}/auth/me`, { headers: { cookie: jar.header() } });
+}
+
+function expiredAccessToken(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const data = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: "ERERERERQRGBERERERERAQ", jti: "old", iat: now - 3601, exp: now - 1 })}`;
+  return `${data}.${crypto.createHmac("sha256", JWT_SECRET).update(data).digest("base64url")}`;
+}
 
 async function getCsrf(ctx: App, jar: CookieJar): Promise<{ response: Response; csrfToken: string }> {
   const response = await fetch(`${ctx.base}/auth/csrf`, { headers: { cookie: jar.header() } });
@@ -467,6 +493,168 @@ describe("auth HTTP flow (development/test)", () => {
     });
   });
 
+  describe("GET /api/auth/me", () => {
+    it("returns only the public profile fields for an authenticated user", async () => {
+      const jar = new CookieJar();
+      await loginWithJar(ctx, jar);
+
+      const response = await getMe(ctx, jar);
+
+      assert.equal(response.status, 200);
+      const text = await response.text();
+      assert.deepEqual(JSON.parse(text), {
+        id: "ERERERERQRGBERERERERAQ",
+        email: "user@example.com",
+        name: "Kim",
+        createdAt: CREATED_AT.toISOString(),
+      });
+      assert.equal(text.includes("passwordHash"), false);
+      assert.equal(text.includes(passwordHash), false);
+      assert.deepEqual(response.headers.getSetCookie(), []);
+    });
+
+    it("returns the same 401 without a cookie, with an expired or forged JWT, or for a deleted user", async () => {
+      const responses: Response[] = [];
+      responses.push(await getMe(ctx, new CookieJar()));
+
+      const expired = new CookieJar();
+      expired.set("access_token", expiredAccessToken());
+      responses.push(await getMe(ctx, expired));
+
+      const forged = new CookieJar();
+      forged.set("access_token", "not-a-jwt");
+      responses.push(await getMe(ctx, forged));
+
+      const orphan = new CookieJar();
+      await loginWithJar(ctx, orphan);
+      ctx.users.clear();
+      responses.push(await getMe(ctx, orphan));
+
+      const bodies = [];
+      for (const response of responses) {
+        assert.equal(response.status, 401);
+        assert.deepEqual(response.headers.getSetCookie(), []);
+        bodies.push(await response.json());
+      }
+      for (const body of bodies) {
+        assert.deepEqual(body, { statusCode: 401, message: "Authentication required", error: "Unauthorized" });
+      }
+    });
+  });
+
+  describe("POST /api/auth/logout", () => {
+    function assertLogoutResponse(response: Response, previousBinding: string | undefined): Promise<string> {
+      assert.equal(response.status, 200);
+      const cookies = setCookies(response);
+      assert.deepEqual([...cookies.keys()].sort(), ["access_token", "csrf_binding"]);
+
+      const deleted = cookies.get("access_token")!;
+      assert.equal(isDeletion(deleted), true);
+      assert.equal(deleted.attributes.get("path"), "/");
+      assert.equal(deleted.attributes.get("samesite"), "Lax");
+      assert.equal(deleted.attributes.has("httponly"), true);
+      assert.equal(deleted.attributes.has("secure"), false);
+      assert.equal(deleted.attributes.has("domain"), false);
+
+      const binding = cookies.get("csrf_binding")!;
+      assert.equal(isDeletion(binding), false);
+      assert.match(binding.value, /^[A-Za-z0-9_-]{43}$/);
+      assert.notEqual(binding.value, previousBinding);
+      assert.equal(binding.attributes.get("max-age"), String(7 * 24 * 60 * 60));
+      assert.equal(binding.attributes.get("path"), "/");
+      assert.equal(binding.attributes.get("samesite"), "Lax");
+      assert.equal(binding.attributes.has("httponly"), true);
+      assert.equal(binding.attributes.has("domain"), false);
+
+      return response.json().then((body) => {
+        const { csrfToken } = body as { csrfToken: string };
+        assert.deepEqual(Object.keys(body as object), ["csrfToken"]);
+        assert.match(csrfToken, /^v1\.anon\./);
+        assert.deepEqual(verifyCsrfToken(CSRF_SECRET, csrfToken, "anon", binding.value), { valid: true });
+        return csrfToken;
+      });
+    }
+
+    it("logs out with the authenticated token and restores an anonymous CSRF state", async () => {
+      const jar = new CookieJar();
+      const { authToken } = await loginWithJar(ctx, jar);
+
+      const response = await post(ctx, "/auth/logout", {}, { jar, csrfToken: authToken });
+      const anonToken = await assertLogoutResponse(response, undefined);
+
+      assert.equal(jar.get("access_token"), undefined);
+      assert.equal((await getMe(ctx, jar)).status, 401);
+
+      const reuse = await post(ctx, "/auth/logout", {}, { jar, csrfToken: authToken });
+      assert.equal(reuse.status, 403);
+      assert.equal(await errorCode(reuse), "CSRF_TOKEN_INVALID");
+      assert.deepEqual(reuse.headers.getSetCookie(), []);
+
+      const relogin = await post(ctx, "/auth/login", LOGIN_BODY, { jar, csrfToken: anonToken });
+      assert.equal(relogin.status, 200);
+    });
+
+    it("rejects an anonymous token while the session is valid", async () => {
+      const jar = new CookieJar();
+      const { csrfToken: anonToken } = await getCsrf(ctx, jar);
+      const binding = jar.get("csrf_binding")!;
+      await post(ctx, "/auth/login", LOGIN_BODY, { jar, csrfToken: anonToken });
+      jar.set("csrf_binding", binding);
+
+      const response = await post(ctx, "/auth/logout", {}, { jar, csrfToken: anonToken });
+      assert.equal(response.status, 403);
+      assert.equal(await errorCode(response), "CSRF_TOKEN_INVALID");
+      assert.deepEqual(response.headers.getSetCookie(), []);
+    });
+
+    it("logs out with an anonymous binding and token when there is no session", async () => {
+      const jar = new CookieJar();
+      const { csrfToken } = await getCsrf(ctx, jar);
+      const previous = jar.get("csrf_binding");
+
+      const response = await post(ctx, "/auth/logout", {}, { jar, csrfToken });
+      await assertLogoutResponse(response, previous);
+      assert.deepEqual(verifyCsrfToken(CSRF_SECRET, csrfToken, "anon", jar.get("csrf_binding")!), { valid: false, reason: "invalid" });
+    });
+
+    it("recovers through the anonymous path when the access JWT has expired", async () => {
+      const jar = new CookieJar();
+      const { csrfToken } = await getCsrf(ctx, jar);
+      jar.set("access_token", expiredAccessToken());
+      const previous = jar.get("csrf_binding");
+
+      const response = await post(ctx, "/auth/logout", {}, { jar, csrfToken });
+      await assertLogoutResponse(response, previous);
+      assert.equal(jar.get("access_token"), undefined);
+    });
+
+    it("rejects missing binding, missing token, invalid token, and bad origin without changing cookies", async () => {
+      const jar = new CookieJar();
+      const { csrfToken } = await getCsrf(ctx, jar);
+
+      const cases: Array<[Response, string]> = [
+        [await post(ctx, "/auth/logout", {}, { csrfToken }), "CSRF_BINDING_MISSING"],
+        [await post(ctx, "/auth/logout", {}, { jar }), "CSRF_TOKEN_MISSING"],
+        [await post(ctx, "/auth/logout", {}, { jar, csrfToken: "v1.anon.0.x.y" }), "CSRF_TOKEN_INVALID"],
+        [await post(ctx, "/auth/logout", {}, { jar, csrfToken, origin: "http://evil.example" }), "ORIGIN_NOT_ALLOWED"],
+        [await post(ctx, "/auth/logout", {}, { jar, csrfToken, origin: null }), "ORIGIN_MISSING"],
+      ];
+      for (const [response, code] of cases) {
+        assert.equal(response.status, 403, code);
+        assert.equal(await errorCode(response), code);
+        assert.deepEqual(response.headers.getSetCookie(), [], code);
+      }
+
+      const loggedIn = new CookieJar();
+      const { authToken } = await loginWithJar(ctx, loggedIn);
+      const accessToken = loggedIn.get("access_token");
+      const rejected = await post(ctx, "/auth/logout", {}, { jar: loggedIn, csrfToken: authToken, origin: "http://evil.example" });
+      assert.equal(rejected.status, 403);
+      assert.deepEqual(rejected.headers.getSetCookie(), []);
+      assert.equal(loggedIn.get("access_token"), accessToken);
+    });
+  });
+
   describe("CORS", () => {
     it("allows preflight from an allowlisted origin with credentials", async () => {
       const response = await fetch(`${ctx.base}/auth/login`, {
@@ -521,6 +709,29 @@ describe("auth HTTP flow (production)", () => {
     assert.equal(isDeletion(deleted), true);
     assert.equal(deleted.attributes.has("secure"), true);
     assert.equal(deleted.attributes.get("path"), "/");
+  });
+
+  it("deletes __Host-access_token and reissues __Host-csrf_binding on logout", async () => {
+    const jar = new CookieJar();
+    const { authToken } = await loginWithJar(ctx, jar);
+
+    const response = await post(ctx, "/auth/logout", {}, { jar, csrfToken: authToken });
+
+    assert.equal(response.status, 200);
+    const cookies = setCookies(response);
+    assert.deepEqual([...cookies.keys()].sort(), ["__Host-access_token", "__Host-csrf_binding"]);
+    const deleted = cookies.get("__Host-access_token")!;
+    assert.equal(isDeletion(deleted), true);
+    assert.equal(deleted.attributes.has("secure"), true);
+    assert.equal(deleted.attributes.get("path"), "/");
+    assert.equal(deleted.attributes.has("domain"), false);
+    const binding = cookies.get("__Host-csrf_binding")!;
+    assert.equal(isDeletion(binding), false);
+    assert.equal(binding.attributes.has("secure"), true);
+    assert.equal(binding.attributes.has("httponly"), true);
+    assert.equal(binding.attributes.get("path"), "/");
+    const { csrfToken } = (await response.json()) as { csrfToken: string };
+    assert.deepEqual(verifyCsrfToken(CSRF_SECRET, csrfToken, "anon", binding.value), { valid: true });
   });
 
   it("ignores the development cookie name in production", async () => {

@@ -24,6 +24,7 @@ import {
 import type { Request, Response } from "express";
 import { AUTH_CONFIG, type AuthConfig } from "./auth.config.js";
 import { AuthService } from "./auth.service.js";
+import { CurrentUser, type AuthenticatedUser } from "./authenticated-user.js";
 import { accessTokenCookie, clearCookieOptions, csrfBindingCookie } from "./cookie.js";
 import { createCsrfBinding, createCsrfToken, isValidCsrfBinding } from "./csrf.js";
 import { CsrfTokenResponseDto } from "./dto/csrf-token-response.dto.js";
@@ -31,13 +32,21 @@ import { LoginResponseDto } from "./dto/login-response.dto.js";
 import { LoginDto } from "./dto/login.dto.js";
 import { SignupDto } from "./dto/signup.dto.js";
 import { UserResponseDto } from "./dto/user-response.dto.js";
-import { CsrfGuard } from "./guards/csrf.guard.js";
+import { CsrfGuard, CsrfMode } from "./guards/csrf.guard.js";
+import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
 import { OriginGuard } from "./guards/origin.guard.js";
 
 const CSRF_HEADER_DOC = {
   name: "X-CSRF-Token",
   required: true,
   description: "Anonymous CSRF token from GET /api/auth/csrf",
+};
+
+const LOGOUT_CSRF_HEADER_DOC = {
+  name: "X-CSRF-Token",
+  required: true,
+  description:
+    "Authenticated CSRF token while the session is valid, otherwise an anonymous CSRF token",
 };
 
 @ApiTags("auth")
@@ -110,5 +119,33 @@ export class AuthController {
       user,
       csrfToken: createCsrfToken(this.config.csrfSecret, "auth", accessTokenJti),
     };
+  }
+
+  @Get("me")
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: "Get the current user" })
+  @ApiOkResponse({ type: UserResponseDto })
+  @ApiUnauthorizedResponse({ description: "Authentication required" })
+  me(@CurrentUser() user: AuthenticatedUser): Promise<UserResponseDto> {
+    return this.authService.getProfile(user.id);
+  }
+
+  // Stateless: the JWT stays cryptographically valid until exp; only the browser cookie is removed.
+  @Post("logout")
+  @UseGuards(OriginGuard, CsrfGuard)
+  @CsrfMode("auto")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Log out and receive a new anonymous CSRF token" })
+  @ApiHeader(LOGOUT_CSRF_HEADER_DOC)
+  @ApiOkResponse({ type: CsrfTokenResponseDto })
+  @ApiForbiddenResponse({ description: "Origin or CSRF check failed" })
+  logout(@Res({ passthrough: true }) res: Response): CsrfTokenResponseDto {
+    const access = accessTokenCookie(this.config);
+    res.clearCookie(access.name, clearCookieOptions(access));
+
+    const bindingCookie = csrfBindingCookie(this.config);
+    const binding = createCsrfBinding();
+    res.cookie(bindingCookie.name, binding, bindingCookie.options);
+    return { csrfToken: createCsrfToken(this.config.csrfSecret, "anon", binding) };
   }
 }

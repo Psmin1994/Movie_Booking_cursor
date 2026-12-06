@@ -14,6 +14,7 @@ import type { SignupDto } from "./dto/signup.dto.js";
 import type { UserResponseDto } from "./dto/user-response.dto.js";
 import type { AccessTokenSubject } from "./jwt.js";
 import { hashPassword, verifyPassword } from "./password.js";
+import { authenticationRequired } from "./security-error.js";
 import { normalizeEmail, normalizeName } from "./user-input.js";
 
 export const DUMMY_PASSWORD_HASH = Symbol("DUMMY_PASSWORD_HASH");
@@ -91,6 +92,18 @@ export class AuthService {
       accessToken: await this.signAccessToken(user.id, accessTokenJti),
       accessTokenJti,
     };
+  }
+
+  // A valid token for a user that no longer exists is treated as an unauthenticated session.
+  async getProfile(userId: string): Promise<UserResponseDto> {
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+      select: USER_RESPONSE_SELECT,
+    });
+    if (user === null) {
+      throw authenticationRequired();
+    }
+    return user;
   }
 
   issueAccessToken(userId: string): Promise<string> {
