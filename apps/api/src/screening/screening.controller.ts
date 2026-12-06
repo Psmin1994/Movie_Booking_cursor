@@ -11,6 +11,7 @@ import {
 import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -18,7 +19,11 @@ import {
   ApiTags,
   ApiConflictResponse,
   ApiBadRequestResponse,
+  ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { CsrfGuard, CsrfMode } from "../auth/guards/csrf.guard.js";
+import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
+import { OriginGuard } from "../auth/guards/origin.guard.js";
 import { CreateScreeningDto } from "./dto/create-screening.dto.js";
 import { GetScreeningResponseDto } from "./dto/get-screening-response.dto.js";
 import { ListScreeningSeatsResponseDto } from "./dto/list-screening-seats-response.dto.js";
@@ -31,13 +36,23 @@ import { ScreeningService } from "./screening.service.js";
 export class ScreeningController {
   constructor(private readonly screeningService: ScreeningService) {}
 
+  // Guards run in the listed order and all must pass.
   @Post()
-  @UseGuards(DevScreeningCreateGuard)
+  @UseGuards(DevScreeningCreateGuard, OriginGuard, JwtAuthGuard, CsrfGuard)
+  @CsrfMode("authenticated")
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "Create a screening (dev/test only)" })
+  @ApiHeader({
+    name: "X-CSRF-Token",
+    required: true,
+    description: "Authenticated CSRF token from login or GET /api/auth/csrf",
+  })
   @ApiCreatedResponse({ type: ScreeningResponseDto })
   @ApiBadRequestResponse({ description: "Validation error or screen has no seats" })
-  @ApiForbiddenResponse({ description: "Screening create not allowed" })
+  @ApiUnauthorizedResponse({ description: "Authentication required" })
+  @ApiForbiddenResponse({
+    description: "Screening create not allowed, or Origin or CSRF check failed",
+  })
   @ApiNotFoundResponse({ description: "Movie or screen not found" })
   @ApiConflictResponse({
     description: "Screening already exists for screen and start time",

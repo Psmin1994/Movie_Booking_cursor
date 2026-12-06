@@ -3,10 +3,12 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module.js";
+import { applyHttpSecurity } from "./auth/http-security.js";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  applyHttpSecurity(app);
   app.setGlobalPrefix("api");
   app.useGlobalPipes(
     new ValidationPipe({

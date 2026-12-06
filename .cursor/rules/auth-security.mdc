@@ -1,0 +1,92 @@
+---
+description: 인증·인가 보안 정책 (Password, JWT Cookie, CSRF, Origin/CORS, Rate Limit, Guard)
+globs: apps/api/src/auth/**/*,apps/api/src/screening/**/*,apps/api/src/main.ts
+alwaysApply: false
+---
+
+# 인증 보안
+
+이 Rule은 `apps/api`의 인증·인가 보안 정책만 정의한다.
+환경변수 검증은 `api-environment-configuration`이, Endpoint 형태는 `api-design`이 담당한다.
+정책 값을 바꿀 때는 구현·테스트·이 Rule을 함께 바꾼다.
+
+## 1. Password
+
+- `node:crypto`의 `scrypt`를 사용한다. `N=32768, r=8, p=1`, keylen 64바이트, salt 16바이트, `maxmem` 64MiB.
+- 저장 형식은 버전이 있는 `scrypt$v=1$N=…,r=…,p=…$salt$key`(Base64URL)이다.
+- 검증은 저장된 파라미터로 재계산하되 허용 범위 밖이거나 형식이 잘못된 Hash는 불일치로 처리한다.
+- 비교는 `timingSafeEqual`을 사용한다.
+- 존재하지 않는 이메일도 Dummy Hash로 scrypt를 한 번 수행하고, 실패 응답은 같은 401로 통일한다.
+- 입력 제한:
+  - Signup Password: 8~128 code point, UTF-8 512바이트 이하
+  - Login Password: 1~128 code point, UTF-8 512바이트 이하
+  - Email: trim + lowercase, 254자 이하
+- Password는 trim·Unicode 정규화 등 어떤 변환도 하지 않는다.
+
+## 2. JWT와 Cookie
+
+- Access Token은 HS256, 만료 60분 상수이며 Payload는 `sub`(User ID)·`jti`뿐이다. Email 등 개인정보를 넣지 않는다.
+- 검증은 `HS256`만 허용한다. 서명·만료 오류는 모두 같은 401로 처리한다.
+- Access Token은 HttpOnly Cookie로만 전달한다. Response Body에 넣지 않는다.
+- Cookie 공통 속성: `HttpOnly`, `SameSite=Lax`, `Path=/`, Domain 미설정.
+  - Access Cookie Max-Age 60분, CSRF Binding Cookie Max-Age 7일.
+- `production`에서는 `__Host-` 접두사와 `Secure`를 강제한다. 개발·테스트는 접두사 없이 `Secure` 없이 발급한다.
+- Refresh Token은 사용하지 않는다.
+- Logout은 Access Cookie 제거다. JWT는 Stateless이므로 탈취된 Token은 `exp`까지 유효하다. 서버 측 폐기 저장소는 두지 않는다.
+
+## 3. CSRF
+
+- HMAC-SHA256 기반 Double Submit을 사용한다. Secret은 `CSRF_SECRET`이다.
+- Token 형식: `v1.{kind}.{iat}.{nonce}.{mac}`. MAC 입력은 version·kind·binding·iat·nonce이며 `timingSafeEqual`로 비교한다.
+- `kind`별 Binding과 TTL:
+  - `anon`: HttpOnly `csrf_binding` Cookie의 32바이트 난수. TTL 24시간.
+  - `auth`: Access JWT의 `jti`. TTL 60분.
+- CSRF Token은 Cookie에 저장하지 않는다. `GET /auth/csrf`·login·logout 응답 Body로 전달하고, 클라이언트는 메모리에 보관해 `X-CSRF-Token` Header로 보낸다.
+- Binding Cookie는 `GET /auth/csrf`와 logout 응답에서만 발급한다. CsrfGuard는 POST 요청에서 Binding을 자동 생성하지 않고, 없으면 403 `CSRF_BINDING_MISSING`을 반환한다.
+- Login 성공 시 Binding Cookie를 삭제하고 `auth` Token을 발급한다. Logout은 새 Binding과 `anon` Token을 발급한다.
+- Token Replay 저장소는 두지 않는다. 만료 전 재사용은 허용한다.
+
+## 4. Origin / CORS
+
+- `WEB_ORIGINS`를 CORS와 Origin 검증의 단일 기준으로 쓰고, 정확한 문자열 일치로 비교한다.
+- State-changing 요청(GET·HEAD·OPTIONS 이외)은 OriginGuard로 검사한다.
+  - Origin이 있으면 Origin을, 없으면 Referer에서 추출한 Origin을 비교한다.
+  - 둘 다 없으면 403 `ORIGIN_MISSING`, 불일치·`null`·형식 오류는 403 `ORIGIN_NOT_ALLOWED`.
+- CORS는 `credentials: true`, 메서드 `GET`·`HEAD`·`POST`, 허용 Header `Content-Type`·`X-CSRF-Token`만 둔다.
+- Wildcard와 Origin 반사를 사용하지 않는다.
+
+## 5. Rate Limiting
+
+- IP 기반(`@nestjs/throttler`, Route 단위 opt-in, `APP_GUARD` 미사용):
+  - Login 30회/60초/IP, Signup 10회/60초/IP. 두 카운터는 독립이다.
+  - 초과 시 429 `RATE_LIMITED`와 `Retry-After`.
+- Account-based Login Protection(Login 전용):
+  - 키는 정규화 Email의 HMAC이다(`CSRF_SECRET`, `login-attempt.v1.` 도메인 분리). Email 원문을 키로 쓰지 않는다.
+  - 최근 15분 실패 횟수에 따라 지연한다(5회 1초, 8회 2초, 11회 4초, 15회 이상 8초). 계정 잠금은 없고 성공 시 이력을 초기화한다.
+  - 계정당 동시 검증 1개, FIFO 대기 최대 2개·1초. 초과 시 `Retry-After` 없는 429.
+  - 계정 존재 여부와 무관하게 같은 정책을 적용한다.
+- 모든 상태는 프로세스 메모리에 있다. 단일 인스턴스 전제이며 재시작 시 초기화된다.
+- 운영에서 다중 인스턴스를 쓰면 분산 Storage(예: Redis)를 별도로 검토한다.
+- `trust proxy`는 미설정이라 `req.ip`는 직접 연결한 peer 주소다. Proxy 신뢰 설정은 운영 배포 전에 확정한다.
+
+## 6. Guard
+
+- 전역 인증 Guard는 없다. `JwtAuthGuard`는 필요한 Route에만 opt-in으로 적용하며 `request.user`에 `{ id, jti }`만 둔다.
+- Guard는 선언 순서대로 실행되고 첫 실패에서 중단된다.
+  - Signup·Login: `OriginGuard` → `AuthThrottlerGuard` → `CsrfGuard`(anonymous)
+  - Logout: `OriginGuard` → `CsrfGuard`(auto)
+  - `POST /screenings`: `DevScreeningCreateGuard` → `OriginGuard` → `JwtAuthGuard` → `CsrfGuard`(authenticated)
+- `CsrfMode("authenticated")`는 `JwtAuthGuard` 뒤에서만 사용한다.
+- `DevScreeningCreateGuard`는 `NODE_ENV`가 `development`·`test`이고 `ALLOW_DEV_SCREENING_CREATE=true`일 때만 통과한다. `production`에서는 항상 403이다.
+
+## 7. 응답과 노출
+
+- `passwordHash`는 응답에 포함하지 않는다. Signup·Me는 Prisma `select`(`USER_RESPONSE_SELECT`)로 제외하고, Login은 검증 후 분리해 반환한다.
+- 보안 오류 Body는 고정 `code`·`message`만 담고 요청 값을 되돌려주지 않는다.
+- 인증 실패(Cookie 없음·만료·위조, `GET /auth/me`의 삭제된 사용자)는 구분하지 않고 같은 401로 응답한다.
+
+## 8. 다른 Rule과의 관계
+
+- 환경변수: `api-environment-configuration`
+- Endpoint·Controller: `api-design`
+- 디렉터리 배치: `backend-directory-structure`
