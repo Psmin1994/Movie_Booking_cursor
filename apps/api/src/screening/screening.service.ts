@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@movie-booking/database-prisma";
+import { createId } from "@movie-booking/shared";
 import { PrismaService } from "../database/prisma.service.js";
 import type { CreateScreeningDto } from "./dto/create-screening.dto.js";
 import type {
@@ -55,6 +56,7 @@ export class ScreeningService {
       return await this.prisma.client.$transaction(async (tx) => {
         const screening = await tx.screening.create({
           data: {
+            id: createId(),
             movieId: dto.movieId,
             screenId: dto.screenId,
             startAt,
@@ -69,6 +71,7 @@ export class ScreeningService {
 
         await tx.screeningSeat.createMany({
           data: seats.map((seat) => ({
+            id: createId(),
             screeningId: screening.id,
             seatId: seat.id,
             status: AVAILABLE_STATUS,

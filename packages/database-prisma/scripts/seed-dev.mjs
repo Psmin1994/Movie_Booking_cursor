@@ -4,15 +4,17 @@
  * Does not create Screening / ScreeningSeat.
  *
  * Requires package build so that ../dist/index.js (official export) exists.
+ * db:seed:dev builds @movie-booking/shared before running this script.
  * Never logs DATABASE_URL, passwords, or connection strings.
  */
 
+import { createId, encodeUuid } from "@movie-booking/shared";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../dist/index.js";
 
 const MOVIES = [
   {
-    id: "11111111-1111-4111-8111-111111111101",
+    id: encodeUuid("11111111-1111-4111-8111-111111111101"),
     title: "Neon Horizon",
     description: "SF test movie for catalog APIs.",
     posterUrl: null,
@@ -20,7 +22,7 @@ const MOVIES = [
     releaseDate: new Date(Date.UTC(2025, 2, 15)),
   },
   {
-    id: "11111111-1111-4111-8111-111111111102",
+    id: encodeUuid("11111111-1111-4111-8111-111111111102"),
     title: "Quiet Harbor",
     description: "Drama test movie for catalog APIs.",
     posterUrl: null,
@@ -28,7 +30,7 @@ const MOVIES = [
     releaseDate: new Date(Date.UTC(2024, 10, 2)),
   },
   {
-    id: "11111111-1111-4111-8111-111111111103",
+    id: encodeUuid("11111111-1111-4111-8111-111111111103"),
     title: "Midnight Circuit",
     description: "Thriller test movie for catalog APIs.",
     posterUrl: null,
@@ -36,7 +38,7 @@ const MOVIES = [
     releaseDate: new Date(Date.UTC(2026, 0, 20)),
   },
   {
-    id: "11111111-1111-4111-8111-111111111104",
+    id: encodeUuid("11111111-1111-4111-8111-111111111104"),
     title: "Summer Archive",
     description: "Comedy test movie for catalog APIs.",
     posterUrl: null,
@@ -47,19 +49,19 @@ const MOVIES = [
 
 const SCREENS = [
   {
-    id: "22222222-2222-4222-8222-222222222201",
+    id: encodeUuid("22222222-2222-4222-8222-222222222201"),
     number: 1,
     floor: 1,
     screenType: "STANDARD",
   },
   {
-    id: "22222222-2222-4222-8222-222222222202",
+    id: encodeUuid("22222222-2222-4222-8222-222222222202"),
     number: 2,
     floor: 1,
     screenType: "STANDARD",
   },
   {
-    id: "22222222-2222-4222-8222-222222222203",
+    id: encodeUuid("22222222-2222-4222-8222-222222222203"),
     number: 3,
     floor: 2,
     screenType: "IMAX",
@@ -228,6 +230,7 @@ async function seedSeats(tx) {
 
       await tx.seat.create({
         data: {
+          id: createId(),
           screenId: screen.id,
           row: seat.row,
           number: seat.number,

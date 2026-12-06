@@ -1,7 +1,7 @@
 import { ApiProperty } from "@nestjs/swagger";
 
 export class ListScreeningsByMovieAndDateScreenDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440001" })
+  @ApiProperty({ example: "IiIiIiIiQiKCIiIiIiIiAQ" })
   id!: string;
 
   @ApiProperty({ example: 1 })
@@ -15,7 +15,7 @@ export class ListScreeningsByMovieAndDateScreenDto {
 }
 
 export class ListScreeningsByMovieAndDateScreeningDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440002" })
+  @ApiProperty({ example: "6XpQcNm3RdCW_ALI6vKLWQ" })
   id!: string;
 
   @ApiProperty({ example: "10:00", description: "UTC HH:mm" })

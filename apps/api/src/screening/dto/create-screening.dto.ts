@@ -2,12 +2,12 @@ import { ApiProperty } from "@nestjs/swagger";
 import { IsISO8601, IsNotEmpty, IsString } from "class-validator";
 
 export class CreateScreeningDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440000" })
+  @ApiProperty({ example: "ERERERERQRGBERERERERAQ" })
   @IsString()
   @IsNotEmpty()
   movieId!: string;
 
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440001" })
+  @ApiProperty({ example: "IiIiIiIiQiKCIiIiIiIiAQ" })
   @IsString()
   @IsNotEmpty()
   screenId!: string;

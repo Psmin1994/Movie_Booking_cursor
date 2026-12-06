@@ -1,7 +1,7 @@
 import { ApiProperty } from "@nestjs/swagger";
 
 export class GetScreeningMovieDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440000" })
+  @ApiProperty({ example: "ERERERERQRGBERERERERAQ" })
   id!: string;
 
   @ApiProperty({ example: "Inception" })
@@ -19,7 +19,7 @@ export class GetScreeningMovieDto {
 }
 
 export class GetScreeningScreenDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440001" })
+  @ApiProperty({ example: "IiIiIiIiQiKCIiIiIiIiAQ" })
   id!: string;
 
   @ApiProperty({ example: 1 })
@@ -34,12 +34,12 @@ export class GetScreeningScreenDto {
 
 export class GetScreeningSeatDto {
   @ApiProperty({
-    example: "550e8400-e29b-41d4-a716-446655440010",
+    example: "VQ6EAOKbQdSnFkRmVUQAEA",
     description: "ScreeningSeat id",
   })
   id!: string;
 
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440011" })
+  @ApiProperty({ example: "VQ6EAOKbQdSnFkRmVUQAEQ" })
   seatId!: string;
 
   @ApiProperty({ example: "A" })
@@ -56,7 +56,7 @@ export class GetScreeningSeatDto {
 }
 
 export class GetScreeningResponseDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440002" })
+  @ApiProperty({ example: "6XpQcNm3RdCW_ALI6vKLWQ" })
   id!: string;
 
   @ApiProperty({

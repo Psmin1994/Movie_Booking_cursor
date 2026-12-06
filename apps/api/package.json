@@ -9,6 +9,7 @@
     "start": "node --env-file-if-exists=../../.env.dev .build/main.js"
   },
   "dependencies": {
+    "@movie-booking/shared": "workspace:*",
     "@movie-booking/database-prisma": "workspace:*",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",

@@ -1,13 +1,13 @@
 import { ApiProperty } from "@nestjs/swagger";
 
 export class ScreeningResponseDto {
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440002" })
+  @ApiProperty({ example: "6XpQcNm3RdCW_ALI6vKLWQ" })
   id!: string;
 
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440000" })
+  @ApiProperty({ example: "ERERERERQRGBERERERERAQ" })
   movieId!: string;
 
-  @ApiProperty({ example: "550e8400-e29b-41d4-a716-446655440001" })
+  @ApiProperty({ example: "IiIiIiIiQiKCIiIiIiIiAQ" })
   screenId!: string;
 
   @ApiProperty({

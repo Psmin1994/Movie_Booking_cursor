@@ -8,7 +8,7 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(uuid())
+  id           String   @id @db.VarChar(22)
   email        String   @unique
   passwordHash String
   name         String
@@ -16,7 +16,7 @@ model User {
 }
 
 model Movie {
-  id          String      @id @default(uuid())
+  id          String      @id @db.VarChar(22)
   title       String
   description String?
   posterUrl   String?
@@ -28,7 +28,7 @@ model Movie {
 }
 
 model Screen {
-  id         String      @id @default(uuid())
+  id         String      @id @db.VarChar(22)
   number     Int         @unique
   floor      Int
   screenType String
@@ -37,8 +37,8 @@ model Screen {
 }
 
 model Seat {
-  id             String          @id @default(uuid())
-  screenId       String
+  id             String          @id @db.VarChar(22)
+  screenId       String          @db.VarChar(22)
   row            String
   number         Int
   seatType       String
@@ -49,9 +49,9 @@ model Seat {
 }
 
 model Screening {
-  id       String          @id @default(uuid())
-  movieId  String
-  screenId String
+  id       String          @id @db.VarChar(22)
+  movieId  String          @db.VarChar(22)
+  screenId String          @db.VarChar(22)
   startAt  DateTime        @db.Timestamptz(3)
   movie    Movie           @relation(fields: [movieId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   screen   Screen          @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -61,9 +61,9 @@ model Screening {
 }
 
 model ScreeningSeat {
-  id          String    @id @default(uuid())
-  screeningId String
-  seatId      String
+  id          String    @id @db.VarChar(22)
+  screeningId String    @db.VarChar(22)
+  seatId      String    @db.VarChar(22)
   status      String
   screening   Screening @relation(fields: [screeningId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   seat        Seat      @relation(fields: [seatId], references: [id], onDelete: Restrict, onUpdate: Cascade)

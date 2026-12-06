@@ -194,6 +194,9 @@ importers:
       '@movie-booking/database-prisma':
         specifier: workspace:*
         version: link:../../packages/database-prisma
+      '@movie-booking/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@nestjs/common':
         specifier: 12.6.3
         version: 12.6.3(class-transformer@0.5.1)(class-validator@0.14.2)(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -265,6 +268,9 @@ importers:
 
   packages/database-prisma:
     dependencies:
+      '@movie-booking/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
