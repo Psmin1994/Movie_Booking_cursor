@@ -7,7 +7,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=../../.env.dev .build/main.js",
-    "test": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('.build/test', { recursive: true, force: true });\" && tsc -p tsconfig.test.json && node --test \".build/test/**/*.test.js\""
+    "test:compile": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('.build-test', { recursive: true, force: true });\" && tsc -p tsconfig.test.json",
+    "test": "pnpm run test:compile && node --test \".build-test/src/**/*.unit.spec.js\"",
+    "test:int": "pnpm run test:compile && node --test --test-concurrency=1 \".build-test/test/**/*.int.spec.js\"",
+    "test:all": "pnpm run test:compile && node --test \".build-test/src/**/*.unit.spec.js\" && node --test --test-concurrency=1 \".build-test/test/**/*.int.spec.js\""
   },
   "dependencies": {
     "@movie-booking/database-prisma": "workspace:*",
