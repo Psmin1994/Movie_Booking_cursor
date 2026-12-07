@@ -8,6 +8,7 @@ alwaysApply: false
 
 이 Rule은 `apps/api/src`의 디렉터리 구조와 파일 배치만 정의한다.
 Endpoint 의미는 `api-design`이, Service 묶기·분리는 `use-case-organization`이 담당한다.
+`apps/api/test/`는 이 Rule의 범위 밖이며 `test-architecture`가 담당한다.
 
 ## 1. Domain-first 구조
 

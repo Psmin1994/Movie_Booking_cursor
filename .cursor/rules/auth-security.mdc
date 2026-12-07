@@ -1,6 +1,6 @@
 ---
 description: 인증·인가 보안 정책 (Password, JWT Cookie, CSRF, Origin/CORS, Rate Limit, Guard)
-globs: apps/api/src/auth/**/*,apps/api/src/screening/**/*,apps/api/src/main.ts
+globs: apps/api/src/auth/**/*,apps/api/src/screening/**/*,apps/api/src/main.ts,apps/api/test/auth/**
 alwaysApply: false
 ---
 
