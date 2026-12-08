@@ -131,10 +131,12 @@ Production Design
 → Production/Test Implementation
 → Verification
 → Review
+→ Business Flow Documentation (복잡한 Use Case만)
 ```
 
 각 단계는 형식적인 체크리스트가 아니라 다음 단계의 판단 근거를 남기는 과정이다.
 Test Scope Design은 **무엇을** 보호할지, Test Architecture Design은 **어떻게** 검증할지를 정한다.
+Business Flow Documentation은 검증된 구현을 근거로 공식 업무 흐름을 기록하며, Test Scope·Test Architecture를 **대체하지 않는다**.
 
 ### 7.1 Production Design
 
@@ -182,6 +184,17 @@ Test Scope Design은 **무엇을** 보호할지, Test Architecture Design은 **�
 - Required / Optional 상태를 최종 판정한다.
 - 설계 변경이 있었다면 변경 이유와 영향을 기록한다.
 - 발견 사항을 심각도에 따라 분류하고 후속 조치를 제안한다.
+
+### 7.7 Business Flow Documentation
+
+복잡한 Use Case에만 적용한다. 단순 CRUD·독립 단순 조회에는 강제하지 않는다.
+적용 여부·작성 의무·Merge Gate의 정본은 `documentation-governance` Rule이다.
+
+- Verification·Review가 끝난 **실제 구현과 Required 테스트 결과**를 근거로 Business Flow를 신규 작성하거나 기존 Flow를 갱신한다.
+- Test Scope Design과 Test Architecture Design을 대체하지 않는다. 테스트 계층·책임 경계(§2–§6)는 이 단계로 바꾸지 않는다.
+- Structural Validation과 AI Semantic Review(코드·테스트 대조 포함)를 수행한다.
+- 최종 문서 검토·상태 승격·Merge Gate는 Documentation Governance를 따른다.
+- Production / Test / Business Flow는 동일 Feature Branch에서 관리할 수 있으며, Commit은 목적별로 분리할 수 있다.
 
 ## 8. Test Double / Mock
 
