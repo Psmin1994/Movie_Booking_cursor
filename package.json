@@ -9,7 +9,9 @@
     "db:generate": "pnpm --filter @movie-booking/database-prisma generate",
     "api:build": "pnpm --filter @movie-booking/api... build",
     "api:start": "pnpm --filter @movie-booking/api start",
-    "api:serve": "pnpm run api:build && pnpm run api:start"
+    "api:serve": "pnpm run api:build && pnpm run api:start",
+    "docs:validate-business-flows": "node scripts/documentation/validate-business-flows.mjs",
+    "docs:validate-business-flows:test": "node --test scripts/documentation/validate-business-flows.test.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2"
