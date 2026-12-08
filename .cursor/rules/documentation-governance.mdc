@@ -1,0 +1,333 @@
+---
+description: Business Flow 공식 문서의 Lifecycle·검증·Correction·Merge Gate. Domain 비즈니스 정책은 복제하지 않는다.
+globs: docs/business-flows/**/*.md,scripts/documentation/**
+alwaysApply: false
+---
+
+# Documentation Governance
+
+이 Rule은 Business Flow의 **정의·Lifecycle·검증·Correction·Merge Gate**를 정의한다.
+개별 Domain의 비즈니스 정책, 상태머신, 보안 상수, 테스트 계층 세부는 해당 Rule·단계 설계·Approved Flow에 둔다.
+
+Structural Validator 통과는 승인이 아니다. Design Status를 Approved로 바꾸는 것은 **사용자만** 한다.
+Structural Validator는 결정론적이며 **read-only**다. Semantic Review·Correction·Git·테스트 실행을 Validator에 통합하지 않는다.
+
+## 1. 문서 유형 책임
+
+| 유형 | 책임 |
+|---|---|
+| Cursor Rule | 반복 설계·작업 원칙 |
+| Business Flow | **실제 구현·검증된** Use Case의 업무 흐름·상태·Tx·동시성·Domain·Stage 공식 기록 |
+| ADR | 단일 아키텍처/정책 결정 (필요 시) |
+| Production Design | 구현 단위 상세 설계 |
+| Test Scope / Test Architecture | 검증 범위와 검증 방식 |
+| OpenAPI | HTTP 계약 artifact |
+
+Business Flow는 Production Design, Test Scope Design, Test Architecture Design을 **대체하지 않는다**.
+
+Business Flow Template([`docs/business-flows/TEMPLATE.md`](../../docs/business-flows/TEMPLATE.md))은 섹션 메뉴다. 이 Rule은 Template 본문을 복제하지 않는다.
+
+### 1.1 Business Flow에 기록하는 것
+
+복잡도에 필요한 항목만 사용한다.
+
+- 업무 흐름 (Preconditions, Main / Alternative / Failure)
+- 상태 전이
+- Transaction Boundary
+- Concurrency
+- Recovery
+- Domain Responsibility
+- Stage Boundary
+- Verification / Implementation Evidence (해당 시)
+
+## 2. Lifecycle
+
+### 2.1 구현 전
+
+1. [`docs/business-flows/INDEX.md`](../../docs/business-flows/INDEX.md)에서 관련 Flow를 검색한다.
+2. **Approved** Flow가 있으면 먼저 읽는다. Approved Flow는 **현재 시스템의 승인된 업무 동작 기준**이며, 이후 Production / Test Design의 **업무 정책 기준**으로 사용한다.
+3. Draft / Under Review는 승인 계약으로 취급하지 않는다. Superseded는 현행으로 쓰지 않는다.
+4. Production Design
+5. Test Scope Design
+6. Test Architecture Design
+7. 설계 검토 및 사용자 승인
+8. **신규** Business Flow를 구현 전에 완성하거나 Approved로 만들 **필요는 없다**.
+
+기존 Approved Flow의 정책을 바꾸는 경우에는 §4 승인 절차를 **구현보다 먼저** 수행한다.
+구현 계획과 Approved Flow가 충돌하면 임의로 바꾸지 말고 사용자에게 보고한다.
+
+Production / Test Design은 Business Flow가 아니라 **별도 설계 산출물**을 기준으로 한다.
+
+### 2.2 구현 중
+
+- 승인된 Production / Test Design을 기준으로 구현한다.
+- 기존 Approved Flow와 실제 구현의 차이를 추적한다.
+- 설계 변경이 필요하면 임의로 구현하지 않는다. 설계 변경 승인 후 구현한다.
+- 문서만 수정해서 설계 변경을 정당화하지 않는다.
+
+### 2.3 구현 후
+
+1. Production 구현 완료
+2. Required Test 실행 및 통과
+3. 실제 Production 코드와 Test 결과 분석
+4. Business Flow 신규 작성 또는 기존 Flow 갱신 (**최초 작성은 Draft**)
+5. Structural Validation
+6. AI Semantic Review (코드·테스트 의미 대조 포함)
+7. 허용된 항목에 한해 AI Document Correction
+8. Structural 및 Semantic 재검증
+9. Under Review
+10. 사용자 승인 후 Design Status `Approved`
+11. §3 Verified 증거 충족 시 Implementation Status `Verified`
+
+Business Flow는 **실제 구현과 테스트를 근거**로 작성한다.
+
+### 2.4 작성 의무 범위
+
+다음 중 하나 이상이면 Business Flow를 작성한다.
+
+- 여러 Domain이 연결되는 업무 흐름
+- 중요한 상태 전이가 존재하는 기능
+- 동시성 또는 Transaction 정합성이 핵심인 기능
+- 취소·실패·복구 등 중요한 예외 흐름이 있는 기능
+- 여러 단계에 걸쳐 이어지는 업무 Lifecycle
+
+단순 CRUD 및 독립적인 단순 조회에는 강제하지 않는다.
+
+### 2.5 신규 Flow vs 기존 Flow 갱신
+
+**기존 Flow 갱신:** 동일 Use Case 확장, 동일 Lifecycle의 상태·경로 확장, 기존 흐름의 예외 경로 추가.
+
+**신규 Flow:** 독립 업무 여정, 별도 Lifecycle, 독립 책임 또는 Stage Boundary.
+
+Approved 문서의 **정책 변경**은 직접 덮어쓰지 않고 §4 Supersede·재승인을 따른다.
+
+## 3. 상태 관리
+
+Design Status와 Implementation Status는 **독립**이다.
+문서가 Draft라고 구현이 미완료인 것은 아니며, 구현이 끝났다고 Design Status가 자동 Approved가 되지도 않는다.
+
+### Design Status
+
+| 상태 | 의미 |
+|---|---|
+| Draft | 실제 구현 결과를 정리하는 중인 Flow 초안. 승인 계약이 아니다. |
+| Under Review | 검토 제출 상태. 사용자 승인 전이다. |
+| Approved | 사용자 승인된 **현행 업무 동작**의 공식 기록이다. |
+| Superseded | 후속 Approved Flow에 대체된 문서다. |
+
+전환 예: `Draft` → `Under Review` → `Approved` → `Superseded`
+
+### Implementation Status
+
+| 상태 | 의미 |
+|---|---|
+| Not Started | 해당 Flow 범위 구현이 시작되지 않았다. |
+| In Progress | 구현 중이다. |
+| Implemented | Production 코드가 반영되었으나 검증 또는 문서 승인이 끝나지 않았을 수 있다. |
+| Verified | Approved Test Scope의 Required 테스트 통과와 Flow–코드 의미 일치가 확인되었다. |
+
+`Verified`에는 다음 증거가 **모두** 필요하다.
+
+1. Approved Test Scope의 Required 테스트 통과
+2. 실제 Production 코드와 Business Flow의 의미적 일치
+3. Structural Validation PASS
+4. AI Semantic Review PASS
+5. 사용자 최종 승인
+
+- `Approved` / `Superseded` 전환과 신규 비즈니스 정책 확정은 **사용자 승인**이 필요하다.
+- Structural Validator·Agent는 Design Status를 `Approved`로, Implementation Status를 `Verified`로 임의 변경하지 않는다.
+- Structural PASS는 Approved를 의미하지 않는다.
+
+### Supersede 요지
+
+- `A.supersedes: B`는 A가 B를 대체하려는 관계다. **대체 효력은 A가 Approved일 때만** 발생한다.
+- A가 Draft / Under Review인 동안 B는 현행(Approved)으로 유지한다. B를 Superseded로 바꾸지 않는다.
+- A가 Approved이면 B는 Superseded이고 `B.supersededBy`는 A여야 한다.
+- 자기참조·순환 대체는 금지한다. 상세 검사는 Structural Validator가 수행한다.
+
+## 4. Approved 문서 변경
+
+1. 기존 Approved 문서의 **정책 의미**를 조용히 바꾸지 않는다.
+2. 정책 변경은 Draft 수정본 또는 `supersedes`를 가진 후속 문서로 분리한다.
+3. Policy Change Log에 사유·정책·영향 Domain·구현 영향·관련 문서를 적는다.
+4. Structural Validator를 실행한다.
+5. AI Semantic Review를 수행한다. 필요 시 §7 AI Document Correction을 적용한다.
+6. Under Review 제출 후 **사용자 승인**으로 Approved한다.
+7. Index를 갱신하고, 구문서는 `Superseded` + `supersededBy`로 둔다.
+8. **정책 변경을 반영하는 구현**은 새 Approved 이후에만 맞춘다.
+
+정책 의미를 바꾸지 않는 오탈자·표현 정리는 §7의 Approved 상태 AUTO_FIX 규칙을 따른다.
+
+## 5. Structural Validation
+
+- 대상: `docs/business-flows/` Business Flow 문서와 Index 정합.
+- 실행: `pnpm run docs:validate-business-flows` 또는 `node scripts/documentation/validate-business-flows.mjs`
+- 시점: Flow 추가·수정 후, Under Review 제출 전, Merge Gate. CI 자동 검증은 **이번에 도입하지 않는다**.
+- 동작: **read-only**. 문서 자동 수정·상태 변경·승인 처리·Git/테스트/AST 결합 금지.
+- Structural PASS ≠ 내용 승인.
+
+## 6. AI Semantic Review
+
+문자열 존재만으로 PASS 하지 않는다. 문서 문장을 다음과 **인용 대조**한다.
+
+- 활성 Cursor Rule
+- 관련 Approved Business Flow
+- **실제 Production 코드** (확인 가능해야 함)
+- **Test Intent / Required 테스트가 보호하는 계약** (확인 가능해야 함)
+
+코드 또는 테스트 근거를 확인할 수 없으면 해당 항목을 PASS로 판정하지 않는다 (`FAIL` 또는 `NEEDS_HUMAN`).
+
+최소 판정 항목:
+
+- 관련 Approved Rule / Flow와 정책 충돌
+- Domain 책임 및 Service / Repository 경계
+- 인증·Origin·CSRF 적용 범위 (method별)
+- 상태 전이 누락·모순
+- Transaction Boundary·원자성·성공 판정(count 등)
+- 점유/사전 조회와 최종 권위 구분
+- Concurrency와 Main/Failure 일치
+- Stage Boundary 위반
+- 미확정 정책의 단정 표현
+- Superseded 문서를 현행처럼 참조
+- Flow 서술과 실제 구현·테스트의 의미 불일치
+
+각 항목은 `PASS` / `FAIL` / `NEEDS_HUMAN`과 근거 인용을 남긴다.
+
+## 7. AI Document Correction
+
+Semantic Review 다음에 두며, **승인된 설계 근거**(Rule / Approved Flow / 확인된 코드 계약)로 Flow 문서의 오류를 자동 수정하고 재검증한다.
+Correction은 사용자 승인을 대체하지 않으며 Design Status를 `Approved`로 올리지 않는다.
+미구현을 확정 계약처럼 보이게 하는 AUTO_FIX는 금지한다.
+
+### 7.1 Finding 권한 분류
+
+#### AUTO_FIX
+
+다음을 **모두** 충족할 때만 허용한다.
+
+- 활성 Cursor Rule 또는 **Approved** Business Flow에 명시적 근거가 있다.
+- 기존 정책을 변경하지 않는다.
+- Finding과 수정 대상 섹션이 특정되어 있다.
+- 수정 근거를 인용할 수 있다.
+
+Production 코드는 기존 승인 정책과 실제 구현의 **일치 여부**를 검증하는 근거로 사용할 수 있다.
+코드에 구현되어 있다는 이유만으로 미승인 정책을 AUTO_FIX하지 않는다.
+코드만으로 새로운 정책을 추론해야 하면 AUTO_FIX하지 않는다 (`NEEDS_HUMAN`).
+
+#### NEEDS_HUMAN
+
+- 새로운 비즈니스 정책 결정
+- 코드만으로 새로운 정책을 추론해야 하는 경우
+- 기존 근거의 해석이 필요한 경우
+- Domain 책임이나 Stage Boundary 변경
+- 가격, 상태 전이, Payment, 만료 정책 변경
+- 근거가 부족하거나 충돌하는 경우
+
+#### FORBIDDEN
+
+- `designStatus`를 `Approved`로 변경
+- 사용자 승인 기록 생성 또는 위조
+- `implementationStatus`를 `Verified`로 변경
+- Superseded 문서를 현행처럼 직접 수정
+- Production 코드, DB, Schema 변경
+- 승인되지 않은 정책을 확정된 정책으로 기록
+
+### 7.2 문서 상태별 수정 정책
+
+| Design Status | 정책 |
+|---|---|
+| Draft | AUTO_FIX 허용. `Draft` 유지. 미승인 정책을 확정하지 않는다. |
+| Under Review | AUTO_FIX 허용. `Under Review` 유지. 사용자 승인 없이 상태를 바꾸지 않는다. |
+| Approved | 정책 의미를 바꾸지 않는 오탈자·표현 정리만 제한 허용. Diff와 Policy Change Log 기록. 의미·정책 영향 가능성이 있으면 AUTO_FIX 금지. 정책 변경은 새 Draft로 분리하고 Supersede를 따른다. |
+| Superseded | 직접 수정 금지. 현행 Approved 문서를 기준으로 작업한다. |
+
+### 7.3 실행 절차
+
+1. Structural Validation
+2. AI Semantic Review
+3. Finding별 `AUTO_FIX` / `NEEDS_HUMAN` / `FORBIDDEN` 분류
+4. `AUTO_FIX` 대상만 수정
+5. 수정 전후 Diff 확인
+6. Structural Re-validation
+7. AI Semantic Re-validation
+8. 잔여 문제 및 신규 문제 확인
+9. Correction Report 작성
+10. 사용자 최종 승인
+
+### 7.4 수정 범위 · 근거 · Diff · Change Log · 중단
+
+- 기본 대상은 INDEX에서 선택한 **단일** Flow 문서다.
+- INDEX는 상태 정합성 수정이 필요할 때만 **별도 허용**을 받는다.
+- TEMPLATE, Cursor Rule, Validator, 다른 Flow, Production 코드는 자동 수정 대상이 **아니다**.
+- 승인된 정책 값은 **잠금**이다.
+- AUTO_FIX는 경로·섹션·문장·Finding 관계를 인용한다. 대화 기록을 저장소 파일로 오인하지 않는다.
+- Diff: 잠금 정책·상태 무단 승격·범위 밖 변경·신규 정책 단정 금지.
+- Policy Change Log에 `AUTO_FIX` 행을 추가한다(기존 행 삭제·승인 조작 금지). 정책 변경 여부는 **없음**.
+- Correction 반복 **최대 2회**. Structural 최초/재검증 실패 시 중단·실패. FORBIDDEN·잠금 위반 시 즉시 중단.
+- 부분 수정 ≠ Semantic 전체 PASS.
+
+### 7.5 Correction Report
+
+대상 `flowId`/파일, Design Status, Structural 전후, Finding 분류, 근거·수정, Diff 요약, 미해결 `NEEDS_HUMAN`, `FORBIDDEN`, Semantic 재검증, 신규 Finding, 판정(`CORRECTION_COMPLETE_PENDING_HUMAN` | `CORRECTION_PARTIAL` | `CORRECTION_FAILED`), 상태 승격 없음 확인.
+
+## 8. Merge Gate
+
+### 8.1 Business Flow가 필요한 기능
+
+Merge 전에 다음을 충족한다.
+
+1. Production Design 승인
+2. Test Scope 및 Test Architecture 승인
+3. Production 구현 완료
+4. Required 테스트 통과
+5. Business Flow 작성 또는 갱신
+6. 실제 코드와 Flow의 의미적 일치
+7. Structural Validation PASS (`pnpm run docs:validate-business-flows`)
+8. AI Semantic Review PASS
+9. Design Status `Approved`
+10. Implementation Status `Verified`
+11. Feature Branch 최종 검토
+12. 사용자 승인 후 `main`에 `--no-ff` Merge
+
+### 8.2 Business Flow가 불필요한 기능
+
+단순 CRUD 등 §2.4에 해당하지 않으면 Business Flow Gate를 적용하지 않는다. 해당 기능의 Production/Test 검증만 적용한다.
+
+### 8.3 Git 관리
+
+- Production, Test, Business Flow는 **동일 Feature Branch**에서 관리한다.
+- Commit은 목적에 따라 분리할 수 있다.
+- Merge 전 코드와 문서가 모두 해당 Branch에 포함되어야 한다.
+- Merge 전 `pnpm run docs:validate-business-flows` 실행을 요구한다 (Flow가 있는 변경).
+- CI 자동 검증은 **이번에 구현하지 않는다**.
+- Git Stage / Commit / Push / Merge는 **별도 사용자 승인 없이는** Agent가 실행하지 않는다.
+
+## 9. Human Approval
+
+다음만 사용자가 결정한다.
+
+- 신규 비즈니스 정책
+- Approved 정책 변경 및 문서 간 충돌 해결
+- Design Status의 Approved / Superseded 전환
+- Implementation Status `Verified`에 필요한 최종 인정
+- 기존 구현에 영향을 주는 설계 변경
+- Semantic `NEEDS_HUMAN` 및 Correction 잔여 항목
+- Correction Report의 최종 수락
+- Merge Gate 통과 인정
+- 이 Governance Rule 자체의 개정
+
+## 10. 강제하지 않는 것
+
+- 단순 CRUD·독립 단순 조회에 Business Flow 작성
+- 모든 문서 유형에 동일한 작성 형식
+- ADR 디렉터리 의무 생성
+- Domain 비즈니스 정책을 이 Rule에 복사
+- Validator의 의미 판정·문서 수정·Git/테스트 자동화
+- Feature Branch / Commit Hash를 Flow front matter 필수로 두기
+- CI에 docs validate 의무화 (추후)
+
+## 11. Skill 실행
+
+Lifecycle의 탐색·작성·Structural Validation 실행·Semantic Review·허용된 AUTO_FIX·보고 절차는 Cursor Skill [`.cursor/skills/bf/SKILL.md`](../skills/bf/SKILL.md)를 사용한다.
+기본 호출: `/bf post`, `/bf gate` (모드: `design` | `work` | `post` | `gate` | `full`).
+Skill 사용은 이 Rule의 승인 조건, Design Status `Approved` / Implementation Status `Verified` 승격, Merge Gate 인정을 대체하지 않는다.
